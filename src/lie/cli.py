@@ -150,6 +150,18 @@ def predict(
 
 
 @app.command()
+def paste(
+    model_path: Path = typer.Option(MODEL_PATH),
+    port: int = typer.Option(8000),
+    no_browser: bool = typer.Option(False, help="Don't auto-open the browser."),
+):
+    """Open a local page where you paste a post and see the scores."""
+    from .app import serve
+
+    serve(model_path, port=port, open_browser=not no_browser)
+
+
+@app.command()
 def inspect(
     model_path: Path = typer.Option(MODEL_PATH),
 ):
