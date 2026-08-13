@@ -1,0 +1,31 @@
+[project]
+name = "linkedin-exploder"
+version = "0.1.0"
+description = "Multi-label slop classifier for LinkedIn posts"
+requires-python = ">=3.10"
+dependencies = [
+    "anthropic>=0.40.0",
+    "datasets>=3.0.0",
+    "ftfy>=6.2.0",
+    "joblib>=1.4.0",
+    "numpy>=1.26.0",
+    "pandas>=2.2.0",
+    "python-dotenv>=1.0.0",
+    "scikit-learn>=1.5.0",
+    "sentence-transformers>=3.0.0",
+    "typer>=0.12.0",
+    "rich>=13.0.0",
+]
+
+[project.optional-dependencies]
+reddit = ["praw>=7.7.0", "pillow>=10.0.0", "pytesseract>=0.3.10"]
+
+[project.scripts]
+lie = "lie.cli:app"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/lie"]
