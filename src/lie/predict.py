@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .corpus import normalize
 from .features import build
+from .schema import KEEP_KEYS, NUKE_KEYS
 from .train import SlopModel
 
 DEFAULT_MODEL_PATH = Path("models/slop.joblib")
@@ -25,21 +26,39 @@ class Verdict:
 
     @property
     def is_slop(self) -> bool:
-        return any(self.flagged.values())
+        """Only the nuke labels can condemn a post.
+
+        A high `milestone` score must never flag anything — the keep labels
+        exist to give an honest post somewhere correct to live, not to trip
+        the filter.
+        """
+        return any(self.flagged.get(key, False) for key in NUKE_KEYS)
 
     @property
     def worst(self) -> tuple[str, float]:
-        """The label with the highest score — what to show on a tombstone."""
-        return max(self.scores.items(), key=lambda pair: pair[1])
+        """Highest-scoring nuke label — the reason to show on a tombstone."""
+        nuke = {k: v for k, v in self.scores.items() if k in NUKE_KEYS}
+        return max(nuke.items(), key=lambda pair: pair[1]) if nuke else ("", 0.0)
+
+    @property
+    def best(self) -> tuple[str, float]:
+        """Highest-scoring keep label — why a post survived."""
+        keep = {k: v for k, v in self.scores.items() if k in KEEP_KEYS}
+        return max(keep.items(), key=lambda pair: pair[1]) if keep else ("", 0.0)
 
     def __str__(self) -> str:
-        label, score = self.worst
-        verdict = f"NUKE ({label} {score:.2f})" if self.is_slop else "clean"
+        if self.is_slop:
+            label, score = self.worst
+            headline = f"NUKE ({label} {score:.2f})"
+        else:
+            label, score = self.best
+            headline = f"keep ({label} {score:.2f})" if score else "keep"
+
         detail = "  ".join(
-            f"{'*' if self.flagged[k] else ' '}{k}={v:.2f}"
+            f"{'*' if self.flagged.get(k) and k in NUKE_KEYS else ' '}{k}={v:.2f}"
             for k, v in self.scores.items()
         )
-        return f"{verdict:<28} {detail}"
+        return f"{headline:<28} {detail}"
 
 
 class Classifier:
@@ -78,7 +97,8 @@ class Classifier:
             for key, clf in self.model.classifiers.items():
                 prob = float(clf.predict_proba(X[row : row + 1])[0, 1])
                 scores[key] = round(prob, 4)
-                flagged[key] = prob >= self.model.thresholds[key]
+                # Keep-labels have no threshold, so 1.1 makes them unflaggable.
+                flagged[key] = prob >= self.model.thresholds.get(key, 1.1)
             verdicts.append(Verdict(text=post.text, scores=scores, flagged=flagged))
         return verdicts
 

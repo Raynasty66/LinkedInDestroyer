@@ -29,33 +29,57 @@ from .schema import LABEL_KEYS, rubric_block
 MODEL = "claude-opus-5"
 
 SYSTEM_PROMPT = f"""\
-You are labeling LinkedIn posts to build a training set for a slop classifier.
+You are labeling LinkedIn posts to build a training set.
 
-Score each post on four INDEPENDENT axes from 0.0 to 1.0. Independent means a
-post can score high on several at once — the canonical humblebrag is
-simultaneously self-promotional, fabricated, and engagement-bait. Do not make
-them sum to 1.0 and do not pick a single winner.
+Score each post on six INDEPENDENT axes from 0.0 to 1.0. Independent means a
+post can score high on several at once — a founder's funding announcement can
+be simultaneously a commercial pitch and engagement bait. Do not make the
+scores sum to 1.0, and do not pick a single winner.
+
+Two of the six are GOOD things. Score them honestly and generously: they are
+what keeps an ordinary human post from being misfiled as slop.
 
 {rubric_block()}
 
+
+## The distinction that matters most
+
+Whether a post is about the author is NOT the question. Someone sharing that
+they passed a certification, got promoted, or shipped something is a person
+being pleased about their life — that is `milestone`, and it is fine.
+
+The question is whether the post exists to inform you or to work on you. The
+same achievement can be either:
+
+  milestone         "Passed the AWS Solutions Architect exam. Three months of
+                     studying after work; the networking section destroyed me
+                     twice."
+  commercial_pitch  "Passed my AWS cert! This is why I built a course to help
+                     you do the same — link in comments."
+
+Both are true, both are about the author's success. The first stops. The
+second is a funnel.
+
+
 ## Calibration
 
-Anchor the scale so it stays usable:
+  0.0-0.2   Not this category at all.
+  0.3-0.5   Traces of it. Real but mild.
+  0.6-0.8   Clear instance. A reader would recognize the pattern.
+  0.9-1.0   Textbook example.
 
-  0.0-0.2   Clean. A genuine technical writeup, a plain job posting, a real
-            announcement stated plainly. Most posts should land here.
-  0.3-0.5   Traces. Mild self-branding, slightly listicle-shaped, a bit tidy.
-            Real but forgivable.
-  0.6-0.8   Clear instance of the pattern. A reader would recognize it.
-  0.9-1.0   Textbook. The kind of post that gets screenshotted and mocked.
+Most ordinary posts should score low on all four slop axes. Slop is common on
+LinkedIn but it is not universal, and a labeler that flags everything produces
+a classifier that flags everything.
 
-Judge the post as written. Do not reward or punish it for its topic — a post
-about AI is not "AI-generated," and a post about someone's promotion is not
-automatically self-promotion if it reads as a genuine human update. The
-distinction that matters is whether the writing is doing the thing, not
-whether the writing is about the thing.
+Judge the writing, not the topic. A post about AI is not automatically slop; a
+post about a startup is not automatically a pitch if it teaches you something
+real. Do not attempt to infer whether a machine wrote the post — that is not
+one of the axes and is not reliably knowable. If a post feels like slop but
+you cannot name a specific thing wrong with it, score `empty_content` on
+whether any checkable claim survives, and leave the rest low.
 
-Be decisive. A hedged 0.5 on everything is a wasted training example."""
+Be decisive. A hedged 0.5 across the board is a wasted training example."""
 
 # Numeric ranges (minimum/maximum) are not supported in the structured-output
 # schema, so the 0.0-1.0 bound is enforced client-side in _clamp below.

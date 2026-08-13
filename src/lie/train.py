@@ -113,7 +113,8 @@ def train(
         classifiers[key] = clf
 
         probs = clf.predict_proba(X[idx_test])[:, 1]
-        preds = (probs >= DEFAULT_THRESHOLDS[key]).astype(int)
+        # Keep-labels have no nuke threshold; score them at 0.5 for reporting.
+        preds = (probs >= DEFAULT_THRESHOLDS.get(key, 0.5)).astype(int)
 
         row_metrics = {
             "n_positive_train": n_pos,

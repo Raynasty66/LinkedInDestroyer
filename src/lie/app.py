@@ -47,6 +47,10 @@ PAGE = """<!doctype html>
   .track { height:7px; background:#241e38; border-radius:4px; overflow:hidden; }
   .fill { height:100%; border-radius:4px; background:#4b4266; transition:width .3s; }
   .fill.hit { background:var(--purple); }
+  .fill.good { background:var(--good); }
+  .group { font-size:11px; letter-spacing:.09em; text-transform:uppercase;
+    color:var(--dim); margin:20px 0 10px; }
+  .group:first-of-type { margin-top:0; }
   .hint { color:var(--dim); font-size:13px; margin-top:22px;
     border-top:1px solid var(--line); padding-top:14px; }
   .err { color:#f87171; }
@@ -58,9 +62,19 @@ PAGE = """<!doctype html>
   <div id="out"></div>
 </main><script>
 const NAMES = {
-  self_promo:"Self-promotion", ai_generated:"AI-generated",
-  engagement_bait:"Engagement bait", fake_story:"Fabricated story"
+  milestone:"Genuine milestone", helpful_info:"Helpful information",
+  commercial_pitch:"Commercial pitch", empty_content:"Says nothing",
+  engagement_bait:"Engagement bait", fabricated_story:"Fabricated story"
 };
+const KEEP = ["milestone","helpful_info"];
+
+function bar(k, v, flagged, good){
+  return '<div class="row"><div class="top"><span class="name">'+NAMES[k]+
+         '</span><span class="val">'+v.toFixed(2)+'</span></div>'+
+         '<div class="track"><div class="fill'+(flagged?' hit':'')+
+         (good?' good':'')+'" style="width:'+(v*100)+'%"></div></div></div>';
+}
+
 async function go(){
   const text = document.getElementById('t').value;
   const out = document.getElementById('out');
@@ -71,18 +85,29 @@ async function go(){
     const r = await fetch('/score',{method:'POST',body:text});
     const d = await r.json();
     if(d.error){ out.innerHTML='<p class="err">'+d.error+'</p>'; return; }
-    const worst = Object.entries(d.scores).sort((a,b)=>b[1]-a[1])[0];
-    let h = d.is_slop
-      ? '<div class="verdict nuke">NUKED &mdash; '+NAMES[worst[0]]+' '+worst[1].toFixed(2)+'</div>'
-      : '<div class="verdict clean">Clean</div>';
-    for(const [k,v] of Object.entries(d.scores)){
-      h += '<div class="row"><div class="top"><span class="name">'+NAMES[k]+
-           '</span><span class="val">'+v.toFixed(2)+'</span></div>'+
-           '<div class="track"><div class="fill'+(d.flagged[k]?' hit':'')+
-           '" style="width:'+(v*100)+'%"></div></div></div>';
+
+    const entries = Object.entries(d.scores);
+    const keep = entries.filter(([k])=>KEEP.includes(k));
+    const nuke = entries.filter(([k])=>!KEEP.includes(k));
+
+    let h;
+    if(d.is_slop){
+      const worst = nuke.sort((a,b)=>b[1]-a[1])[0];
+      h = '<div class="verdict nuke">NUKED &mdash; '+NAMES[worst[0]]+' '+worst[1].toFixed(2)+'</div>';
+    } else {
+      const best = keep.sort((a,b)=>b[1]-a[1])[0];
+      h = '<div class="verdict clean">Kept'+(best && best[1]>0.5
+          ? ' &mdash; reads as '+NAMES[best[0]].toLowerCase() : '')+'</div>';
     }
-    h += '<p class="hint">Filled bars in purple crossed their nuke threshold. '+
-         'Each label is scored independently &mdash; a post can be several at once.</p>';
+
+    h += '<div class="group">Worth keeping</div>';
+    for(const [k,v] of keep) h += bar(k, v, false, true);
+    h += '<div class="group">Slop</div>';
+    for(const [k,v] of nuke) h += bar(k, v, d.flagged[k], false);
+
+    h += '<p class="hint">Green bars are reasons to keep a post; purple bars '+
+         'crossed a nuke threshold. Scores are independent &mdash; a post can '+
+         'be a real milestone <em>and</em> engagement bait at the same time.</p>';
     out.innerHTML = h;
   } catch(e){ out.innerHTML='<p class="err">'+e+'</p>'; }
   finally { btn.disabled=false; btn.textContent='Analyze'; }

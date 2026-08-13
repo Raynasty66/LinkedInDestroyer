@@ -46,6 +46,34 @@ def corpus(
 
 
 @app.command()
+def feed(
+    target: int = typer.Option(300, help="How many new posts to collect."),
+    out: Path = typer.Option(Path("data/raw/feed.jsonl")),
+    headless: bool = typer.Option(False, help="Hide the browser (can't sign in)."),
+):
+    """Collect real posts from your own LinkedIn feed via a real browser.
+
+    Opens Chromium; sign in once and the session is saved for later runs.
+    Everything stays on this machine.
+    """
+    from .collect import collect_linkedin
+
+    collect_linkedin(out, target=target, headless=headless)
+
+
+@app.command()
+def lunatics(
+    target: int = typer.Option(200, help="How many text posts to collect."),
+    out: Path = typer.Option(Path("data/raw/lunatics.jsonl")),
+    subreddit: str = typer.Option("LinkedInLunatics"),
+):
+    """Collect posts from r/LinkedInLunatics (no API key needed)."""
+    from .collect import collect_reddit
+
+    collect_reddit(out, target=target, subreddit=subreddit)
+
+
+@app.command()
 def label(
     corpus_path: Path = typer.Option(CORPUS_PATH),
     out: Path = typer.Option(LABELS_PATH),

@@ -1,11 +1,18 @@
-"""Label definitions for the slop classifier.
+"""What the classifier predicts.
 
-Four independent axes. A post can score high on several at once -- the
-canonical humblebrag ("I rejected a candidate. Then I hired him. Here's why.")
-is simultaneously self_promo, fake_story, and engagement_bait.
+Six categories, split into two that protect a post and four that nuke it.
 
-Keeping them independent (rather than one mutually-exclusive class) is what
-lets you nuke AI slop hard while tolerating some self-promotion.
+The protective categories are the whole point. A classifier with only bad
+categories has nowhere to file "I passed my AWS exam, the networking section
+destroyed me twice" except under commercial_pitch, so it flags it. Giving the
+model an explicit, correct home for a proud human post is what prevents that
+false positive -- it isn't a rounding error, it's the design.
+
+Deliberately absent: any "was this written by AI" label. That is not reliably
+detectable, detectors notoriously misfire on formal writing and non-native
+English, and it isn't the actual complaint. The real complaint is that a post
+says nothing, which is `empty_content` -- checkable, authorship-agnostic, and
+true of plenty of human writing.
 """
 
 from dataclasses import dataclass
@@ -15,101 +22,164 @@ from dataclasses import dataclass
 class Label:
     key: str
     title: str
+    verdict: str  # "keep" or "nuke"
     rubric: str
     tells: tuple[str, ...]
 
 
 LABELS: tuple[Label, ...] = (
+    # ---------------------------------------------------------------- keep
     Label(
-        key="self_promo",
-        title="Self-promotion",
+        key="milestone",
+        title="Genuine milestone",
+        verdict="keep",
         rubric=(
-            "The post's actual purpose is to advance the author's brand, product, "
-            "funding round, course, newsletter, or job search. Sharing genuine work "
-            "or a real technical result is NOT self-promo; the tell is that the "
-            "content exists to justify the mention rather than the other way round."
+            "A real personal achievement or life update, shared because it "
+            "happened -- a certification, a new job, a graduation, a shipped "
+            "project. The achievement IS the post. It does not pivot into "
+            "advice, does not generalize into a lesson for the reader, and is "
+            "not selling anything. Someone being pleased about their own life "
+            "is not self-promotion, and this label exists to say so."
         ),
         tells=(
-            "humblebrag framed as a lesson",
-            "gratuitous company/product name-drop",
-            "'thrilled to announce' / 'humbled to share'",
-            "CTA to DM, subscribe, or 'link in comments'",
-            "achievement narrated as though it were wisdom",
+            "specific, unglamorous detail the author would not invent",
+            "names the actual difficulty ('failed it twice')",
+            "stops after saying the thing; no lesson appended",
+            "thanks specific named people rather than 'the journey'",
+            "no product, no link, no ask",
         ),
     ),
     Label(
-        key="ai_generated",
-        title="AI-generated text",
+        key="helpful_info",
+        title="Helpful information",
+        verdict="keep",
         rubric=(
-            "The prose reads as LLM output: relentlessly balanced clauses, empty "
-            "connective scaffolding, tidy rule-of-three lists, and a bloodless "
-            "register with no specific detail a human would actually remember. "
-            "Judge the texture of the writing, not whether the topic is AI."
+            "The post transfers something real: a technical writeup, hard "
+            "numbers, a postmortem, a genuine explanation. A reader who knows "
+            "the field would come away with information they did not have. "
+            "Judge whether the content is checkable and specific, not whether "
+            "the topic sounds impressive."
         ),
         tells=(
-            "'It's not just X, it's Y' constructions",
-            "rule-of-three lists with parallel grammar",
-            "em-dash density far above human baseline",
-            "'In today's fast-paced world' style openers",
-            "emoji used as structural bullets",
-            "zero concrete, checkable specifics",
+            "concrete figures, versions, dates, or measurements",
+            "describes what went wrong, not only what went right",
+            "would still be useful if the author's name were removed",
+            "specific enough to be argued with",
+        ),
+    ),
+    # ---------------------------------------------------------------- nuke
+    Label(
+        key="commercial_pitch",
+        title="Commercial pitch",
+        verdict="nuke",
+        rubric=(
+            "The post exists to advance the author's commercial interest. Two "
+            "flavors, both count. The direct kind: buy the course, book the "
+            "call, DM for the deck, link in comments. The ambient kind: "
+            "founder-brain broadcasting -- 'we're building an AI-native "
+            "agentic platform', batch/accelerator announcements, funding "
+            "news framed as insight, the startup as a personality. No "
+            "explicit ask is needed; if the post is a billboard for a venture, "
+            "it belongs here.\n\n  Note the boundary against helpful_info: a "
+            "detailed engineering writeup from a company is still helpful_info. "
+            "The distinction is whether the reader learns something, or is "
+            "merely told the venture exists."
+        ),
+        tells=(
+            "call to action -- DM, subscribe, link in comments, book a call",
+            "'excited/thrilled to announce' + a product or raise",
+            "'we're building' with no detail of what was actually built",
+            "accelerator or funding milestone as the substance of the post",
+            "credentials recited to establish authority to sell",
+        ),
+    ),
+    Label(
+        key="empty_content",
+        title="Says nothing",
+        verdict="nuke",
+        rubric=(
+            "The post is content-free. Strip the confident tone and no claim, "
+            "fact, or experience remains -- generic advice everyone already "
+            "knows, motivational filler, observations true of any industry in "
+            "any year. This is what people mean by 'slop': not that a machine "
+            "wrote it, but that reading it was a waste.\n\n  Judge only the "
+            "information content. Plain writing carrying a real fact is not "
+            "empty; polished writing carrying nothing is."
+        ),
+        tells=(
+            "no specific, checkable claim anywhere in the post",
+            "advice that is true, universal, and useless ('communicate well')",
+            "rule-of-three lists of platitudes",
+            "'In today's fast-paced world' framing",
+            "could be reposted verbatim by any stranger in any field",
         ),
     ),
     Label(
         key="engagement_bait",
         title="Engagement bait",
+        verdict="nuke",
         rubric=(
-            "The post is structured to farm comments and reshares rather than to "
-            "communicate. Includes broetry (one sentence per line to game the "
-            "'see more' fold), manufactured controversy, and direct solicitation "
-            "of low-effort replies."
+            "Structured to farm comments and reshares rather than to "
+            "communicate. Broetry -- one sentence per line, stacked vertically "
+            "to game the 'see more' fold -- plus direct solicitation of "
+            "low-effort replies and manufactured controversy."
         ),
         tells=(
-            "broetry: single-sentence paragraphs stacked vertically",
-            "'Agree?' / 'Thoughts?' / 'Who else?' closers",
-            "'Comment WORD and I'll DM you the guide'",
-            "polls or hot takes with no actual argument",
+            "single-sentence paragraphs stacked down the page",
+            "'Agree?' / 'Thoughts?' / 'Who else?' closer",
+            "'Comment WORD and I'll send you the guide'",
             "cliffhanger first line engineered for the fold",
+            "hot take with no actual argument behind it",
         ),
     ),
     Label(
-        key="fake_story",
-        title="Fabricated anecdote",
+        key="fabricated_story",
+        title="Fabricated story",
+        verdict="nuke",
         rubric=(
-            "A too-neat narrative that almost certainly did not happen: the "
+            "A too-neat narrative that almost certainly did not happen. The "
             "implausible interview, the janitor who delivers the moral, the "
             "candidate rejected then triumphantly hired. Marked by suspiciously "
             "quotable dialogue and a lesson that lands too cleanly."
         ),
         tells=(
-            "stranger delivers an aphorism in perfect prose",
-            "dialogue reconstructed verbatim months later",
-            "moral stated explicitly in the final line",
-            "unnamed 'CEO' / 'candidate' / 'young man'",
-            "narrative arc resolves with zero friction",
+            "a stranger delivers an aphorism in perfect prose",
+            "dialogue quoted verbatim from months ago",
+            "moral stated outright in the closing line",
+            "unnamed archetypes -- 'a young man', 'a CEO', 'the janitor'",
+            "narrative resolves with zero friction",
         ),
     ),
 )
 
 LABEL_KEYS: tuple[str, ...] = tuple(label.key for label in LABELS)
+KEEP_KEYS: tuple[str, ...] = tuple(l.key for l in LABELS if l.verdict == "keep")
+NUKE_KEYS: tuple[str, ...] = tuple(l.key for l in LABELS if l.verdict == "nuke")
 
-# Default nuke thresholds. Tuned per-label by `lie tune` against the eval set;
-# these are the cold-start priors, deliberately conservative so the first run
-# errs toward false negatives rather than eating good posts.
+# Only nuke labels get a threshold -- the keep labels are diagnostic, and are
+# what the model uses to have somewhere correct to put an honest post.
+# Deliberately conservative: err toward letting slop through rather than
+# eating a genuine milestone.
 DEFAULT_THRESHOLDS: dict[str, float] = {
-    "self_promo": 0.72,
-    "ai_generated": 0.65,
+    "commercial_pitch": 0.70,
+    "empty_content": 0.72,
     "engagement_bait": 0.68,
-    "fake_story": 0.60,
+    "fabricated_story": 0.62,
 }
 
 
 def rubric_block() -> str:
     """Render the full rubric for injection into the labeling prompt."""
-    parts = []
-    for label in LABELS:
-        tells = "\n".join(f"    - {t}" for t in label.tells)
-        parts.append(
-            f"### {label.key} ({label.title})\n{label.rubric}\n\n  Common tells:\n{tells}"
-        )
-    return "\n\n".join(parts)
+    sections = []
+    for verdict, heading in (("keep", "WORTH KEEPING"), ("nuke", "SLOP")):
+        parts = [f"## {heading}"]
+        for label in LABELS:
+            if label.verdict != verdict:
+                continue
+            tells = "\n".join(f"    - {t}" for t in label.tells)
+            parts.append(
+                f"### {label.key} ({label.title})\n{label.rubric}\n\n"
+                f"  Common tells:\n{tells}"
+            )
+        sections.append("\n\n".join(parts))
+    return "\n\n\n".join(sections)
