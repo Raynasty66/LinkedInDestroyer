@@ -88,6 +88,20 @@
       animation:lieBoom .38s ease-out forwards; }
     @keyframes lieBoom { 0%{opacity:1;transform:scale(.3)}
       55%{opacity:1;transform:scale(3.4)} 100%{opacity:0;transform:scale(5)} }
+    /* The crash blows the POST ITSELF apart: the card is cloned into
+       pie-wedge pieces (clip-path) that pixel-perfectly reassemble it for
+       one frame, then fling outward and tumble away, uncovering the hole.
+       The real post is untouched underneath -- undo still restores it. */
+    .lie-burst { position:absolute; inset:0; z-index:57; pointer-events:none; }
+    .lie-piece { position:absolute; inset:0; background:#fff; overflow:hidden;
+      animation:lieBurst cubic-bezier(.15,.55,.45,1) forwards; }
+    @keyframes lieBurst {
+      0%{opacity:1; transform:translate(0,0) rotate(0)}
+      55%{opacity:1}
+      100%{opacity:0;
+        transform:translate(var(--dx), calc(var(--dy) + 170px))
+        rotate(var(--rot))} }
+
     /* The destruction rumbles on after impact: chunks of the post tumble
        out of the hole and violet embers spit outward, riding the tail of
        the blast audio. Children of the post, so they scroll with it. */
@@ -295,6 +309,46 @@
     card.appendChild(n);
   }
 
+  function shatter(card) {
+    const w = card.offsetWidth;
+    const h = card.offsetHeight;
+    const wrap = document.createElement("div");
+    wrap.className = "lie-burst";
+    const src = card.cloneNode(true);
+    src.querySelectorAll(
+      ".lie-fx,.lie-hole,.lie-note,.lie-burst,.lie-shard,.lie-spark," +
+      "video,iframe"
+    ).forEach((e) => e.remove());
+    src.removeAttribute("data-lie-verdict");
+    const N = 8;
+    const jit = Array.from({ length: N + 1 }, () => Math.random() * 0.5 - 0.25);
+    jit[N] = jit[0];  // wedges must tile the full circle exactly
+    for (let i = 0; i < N; i++) {
+      const a0 = ((i + jit[i]) / N) * 2 * Math.PI;
+      const a1 = ((i + 1 + jit[i + 1]) / N) * 2 * Math.PI;
+      const am = (a0 + a1) / 2;
+      const pt = (a) =>
+        50 + Math.cos(a) * 160 + "% " + (50 + Math.sin(a) * 160) + "%";
+      const p = document.createElement("div");
+      p.className = "lie-piece";
+      p.style.clipPath =
+        `polygon(50% 50%, ${pt(a0)}, ${pt(am)}, ${pt(a1)})`;
+      const c = src.cloneNode(true);
+      c.style.cssText =
+        `width:${w}px;height:${h}px;margin:0;pointer-events:none;`;
+      p.appendChild(c);
+      p.style.setProperty(
+        "--dx", Math.cos(am) * (w * 0.55 + Math.random() * 140) + "px");
+      p.style.setProperty(
+        "--dy", Math.sin(am) * (h * 0.55 + Math.random() * 140) + "px");
+      p.style.setProperty("--rot", Math.random() * 150 - 75 + "deg");
+      p.style.animationDuration = 0.8 + Math.random() * 0.6 + "s";
+      wrap.appendChild(p);
+    }
+    card.appendChild(wrap);
+    setTimeout(() => wrap.remove(), 1800);
+  }
+
   function debris(card) {
     const spawn = (cls, n, make) => {
       for (let i = 0; i < n; i++) {
@@ -363,6 +417,7 @@
     setTimeout(() => playSound("impact", 0.8), impactAt);
     setTimeout(() => {
       hole(card, key, v);
+      shatter(card);
       debris(card);
     }, holeAt);
     setTimeout(() => { fx.remove(); firing = false; }, doneAt);
