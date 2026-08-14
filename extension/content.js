@@ -94,13 +94,27 @@
        The real post is untouched underneath -- undo still restores it. */
     .lie-burst { position:absolute; inset:0; z-index:57; pointer-events:none; }
     .lie-piece { position:absolute; inset:0; background:#fff; overflow:hidden;
-      animation:lieBurst cubic-bezier(.15,.55,.45,1) forwards; }
-    @keyframes lieBurst {
+      /* drop-shadow hugs the clip-path outline, so each wedge reads as a
+         physical chunk with depth even over LinkedIn's white page */
+      filter:drop-shadow(0 7px 16px rgba(0,0,0,.4)); }
+    /* Two fates for the pieces: the ones on top blast OUTWARD from the
+       impact; the ones underneath break off and FALL -- a slight kick,
+       then gravity takes them, rolling as they drop down the feed. */
+    .lie-piece.out { animation:lieBurstOut cubic-bezier(.15,.55,.45,1) forwards; }
+    @keyframes lieBurstOut {
       0%{opacity:1; transform:translate(0,0) rotate(0)}
-      55%{opacity:1}
+      60%{opacity:1}
       100%{opacity:0;
-        transform:translate(var(--dx), calc(var(--dy) + 170px))
+        transform:translate(var(--dx), calc(var(--dy) + 120px))
         rotate(var(--rot))} }
+    .lie-piece.fall { animation:lieBurstFall cubic-bezier(.5,.06,.85,.4) forwards; }
+    @keyframes lieBurstFall {
+      0%{opacity:1; transform:translate(0,0) rotate(0)}
+      14%{transform:translate(calc(var(--dx) * .3), 12px)
+        rotate(calc(var(--rot) * .25))}
+      82%{opacity:1}
+      100%{opacity:0;
+        transform:translate(var(--dx), var(--dy)) rotate(var(--rot))} }
 
     /* The destruction rumbles on after impact: chunks of the post tumble
        out of the hole and violet embers spit outward, riding the tail of
@@ -330,23 +344,36 @@
       const pt = (a) =>
         50 + Math.cos(a) * 160 + "% " + (50 + Math.sin(a) * 160) + "%";
       const p = document.createElement("div");
-      p.className = "lie-piece";
       p.style.clipPath =
         `polygon(50% 50%, ${pt(a0)}, ${pt(am)}, ${pt(a1)})`;
       const c = src.cloneNode(true);
       c.style.cssText =
         `width:${w}px;height:${h}px;margin:0;pointer-events:none;`;
       p.appendChild(c);
-      p.style.setProperty(
-        "--dx", Math.cos(am) * (w * 0.55 + Math.random() * 140) + "px");
-      p.style.setProperty(
-        "--dy", Math.sin(am) * (h * 0.55 + Math.random() * 140) + "px");
-      p.style.setProperty("--rot", Math.random() * 150 - 75 + "deg");
-      p.style.animationDuration = 0.8 + Math.random() * 0.6 + "s";
+      if (Math.sin(am) > -0.15) {
+        // Lower pieces snap off and drop, rolling as gravity takes them.
+        p.className = "lie-piece fall";
+        p.style.setProperty(
+          "--dx", Math.cos(am) * (40 + Math.random() * 110) + "px");
+        p.style.setProperty("--dy", 430 + Math.random() * 360 + "px");
+        p.style.setProperty(
+          "--rot", (Math.random() < 0.5 ? -1 : 1) *
+            (160 + Math.random() * 260) + "deg");
+        p.style.animationDuration = 1.6 + Math.random() * 0.8 + "s";
+      } else {
+        // Upper pieces take the blast head-on and are hurled outward.
+        p.className = "lie-piece out";
+        p.style.setProperty(
+          "--dx", Math.cos(am) * (w * 0.55 + Math.random() * 140) + "px");
+        p.style.setProperty(
+          "--dy", Math.sin(am) * (h * 0.55 + Math.random() * 140) + "px");
+        p.style.setProperty("--rot", Math.random() * 150 - 75 + "deg");
+        p.style.animationDuration = 0.9 + Math.random() * 0.5 + "s";
+      }
       wrap.appendChild(p);
     }
     card.appendChild(wrap);
-    setTimeout(() => wrap.remove(), 1800);
+    setTimeout(() => wrap.remove(), 3000);
   }
 
   function debris(card) {
