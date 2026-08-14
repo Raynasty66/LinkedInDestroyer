@@ -95,6 +95,21 @@
     100%{opacity:0;width:190%;left:112%;transform:translateX(-50%) scaleY(.6)}
   }
 
+  /* Optional Gojo clip for the channel beat. Hidden unless the file loads.
+     mix-blend-mode:screen drops the clip's black background out, which is
+     how you composite effect footage that has no alpha channel. */
+  .channel{position:absolute;left:50%;top:50%;width:340px;height:340px;
+    margin:-170px 0 0 -170px;object-fit:contain;opacity:0;pointer-events:none;
+    mix-blend-mode:screen;animation:chan .72s ease-out forwards}
+  @keyframes chan{
+    0%{opacity:0;transform:scale(.7)}
+    18%{opacity:1;transform:scale(1)}
+    62%{opacity:1;transform:scale(1.06)}
+    100%{opacity:0;transform:scale(1.15)}
+  }
+  /* When the clip is in play the CSS orbs stand down. */
+  .fx.hasvideo .orb{display:none}
+
   /* Ring shockwave at the moment of impact. */
   .ring{position:absolute;left:50%;top:50%;width:40px;height:40px;
     margin:-20px 0 0 -20px;border-radius:50%;opacity:0;
@@ -169,6 +184,10 @@ Agree? 👇</div>
     </div>
 
     <div class="fx" id="fx">
+      <video class="channel" id="channel" muted playsinline preload="auto">
+        <source src="assets/gojo-channel.mp4" type="video/mp4">
+        <source src="assets/gojo-channel.webm" type="video/webm">
+      </video>
       <div class="orb blue"></div>
       <div class="orb red"></div>
       <div class="flash"></div>
@@ -196,6 +215,10 @@ Agree? 👇</div>
     not just faded &mdash; it comes apart along the beam. Timings live in the
     CSS keyframes; the disintegration strength is the <code>scale</code> on
     <code>#shredAnim</code>.
+    <br><br>
+    <span id="clipnote">No clip found &mdash; using the CSS orbs. Drop a file at
+    <code>demo/assets/gojo-channel.mp4</code> to drive the channel beat with
+    video instead.</span>
   </p>
 
 <script>
@@ -211,9 +234,31 @@ const anim  = document.getElementById('shredAnim');
 const FX_HTML = fx.innerHTML;
 let timers = [];
 
+// Probe once at load: if assets/gojo-channel.* is present and decodable, the
+// clip drives the channel beat and the CSS orbs stand down. If the file is
+// missing the video simply errors and the orbs play, so the page works either
+// way and nothing has to be commented out.
+let hasVideo = false;
+(function probeClip(){
+  const v = document.getElementById('channel');
+  if(!v) return;
+  v.addEventListener('loadeddata', () => {
+    hasVideo = true;
+    document.getElementById('clipnote').textContent =
+      'Gojo clip detected — driving the channel beat.';
+  }, { once:true });
+  v.addEventListener('error', () => {}, { once:true });
+  v.load();
+})();
+
 function fire(){
   reset();
   fx.innerHTML = FX_HTML;   // fresh nodes => animations run from frame 0
+  if(hasVideo){
+    fx.classList.add('hasvideo');
+    const v = fx.querySelector('#channel');
+    if(v){ try { v.currentTime = 0; v.play(); } catch(e){} }
+  }
   fx.classList.add('on');
 
   // Beat 4 lands as the lance passes through, not after it.
@@ -238,6 +283,7 @@ function reset(){
   post.classList.remove('dissolving');
   stage.classList.remove('collapsing');
   fx.classList.remove('on');
+  fx.classList.remove('hasvideo');
   fx.innerHTML = '';
   // Rewind the SVG displacement, which is driven by SMIL rather than CSS and
   // would otherwise stay frozen at full shred.
