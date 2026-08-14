@@ -47,6 +47,17 @@
         rgba(124,58,237,0) 75%);
       animation:lieLoom 1.2s ease-in forwards; }
     @keyframes lieLoom { 0%{opacity:0} 55%{opacity:.5} 100%{opacity:1} }
+    /* While the whoosh sound soars, the purple is alive: two more shades
+       of it -- pale lilac low-left, deep violet low-right -- breathe in
+       and out over the base glow. Colors only; the orb is still unseen. */
+    .lie-loom::after { content:""; position:absolute; inset:0; opacity:0;
+      background:
+      radial-gradient(130% 85% at 16% 114%, rgba(216,180,254,.75),
+        rgba(216,180,254,0) 58%),
+      radial-gradient(130% 85% at 84% 114%, rgba(107,33,168,.8),
+        rgba(107,33,168,0) 58%);
+      animation:lieLoomPulse 1.05s ease-in-out infinite alternate; }
+    @keyframes lieLoomPulse { from{opacity:.12} to{opacity:.85} }
     /* The travel: the orb lives on the PAGE, not in the post. It blows in
        past the viewer's shoulder -- screen-filling, motion-blurred -- then
        shrinks with true 1/z perspective as it homes onto the slop post.
@@ -243,6 +254,7 @@
   const asked = new Set();
   const animated = new Set();
   const undone = new Set();
+  let firing = false;  // one spectacle at a time; the next slop post waits
   let serverDown = false;
 
   const cardOf = (n) => {
@@ -320,6 +332,8 @@
     if (card.querySelector(":scope > .lie-fx")) return;      // mid-animation
     if (animated.has(key)) { hole(card, key, v); return; }   // recycled node
     if (!inView(card)) return;   // fire only once it is actually on screen
+    if (firing) return;          // another nuke is mid-flight; retry next tick
+    firing = true;
     animated.add(key);
     card.style.position = "relative";
     const fx = document.createElement("div");
@@ -330,7 +344,8 @@
     // the screen) while the whoosh plays, and at 3.4s it rips past and
     // slams into the post in under a second. Impact at 4.2s.
     const loomAt = 2200;
-    const flyAt = 3400;
+    const flyAt = 3600;     // the strike is the last 600ms before impact
+    const impactAt = 3700;  // blast clip's crash peak sits 0.5s in -> 4200
     const holeAt = 4200;
     const doneAt = 4500;
     conjure(holeAt);   // page-wide blue+red merging to purple, ends on impact
@@ -345,12 +360,12 @@
       if (loom) loom.remove();
       flyby(card, holeAt - flyAt);
     }, flyAt);
+    setTimeout(() => playSound("impact", 0.8), impactAt);
     setTimeout(() => {
-      playSound("impact", 0.8);
       hole(card, key, v);
       debris(card);
     }, holeAt);
-    setTimeout(() => fx.remove(), doneAt);
+    setTimeout(() => { fx.remove(); firing = false; }, doneAt);
   }
 
   function scan() {
