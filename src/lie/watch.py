@@ -21,9 +21,40 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
+import base64
+
 from .collect import PROFILE_DIR, POST_SELECTORS, TEXT_SELECTORS
 from .fx import HOLE_URI
 from .schema import KEEP_KEYS
+
+# The keyed Gojo clip (black background, trimmed to the channel beat). When
+# present it drives the channeling in the feed; linkedin.com can't fetch
+# localhost, so the bytes are handed into the page and served from a blob:
+# URL -- which LinkedIn's CSP allows because its own video player uses them.
+CLIP_PATHS = (
+    Path("demo/assets/gojo-channel-key.mp4"),
+    Path("demo/assets/gojo-channel.mp4"),
+)
+
+CLIP_LOAD_JS = r"""
+(b64) => {
+  const L = window.__lie;
+  if (!L || L.clipUrl !== undefined) return !!(L && L.clipUrl);
+  try {
+    const bin = atob(b64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    L.clipUrl = URL.createObjectURL(new Blob([arr], {type: 'video/mp4'}));
+    // Decode it once now so the first nuke doesn't stutter, and fall back
+    // to the orbs permanently if this page refuses to play it.
+    const v = document.createElement('video');
+    v.muted = true; v.preload = 'auto'; v.src = L.clipUrl;
+    v.addEventListener('error', () => { L.clipUrl = null; }, {once: true});
+    v.load();
+    return true;
+  } catch (e) { L.clipUrl = null; return false; }
+}
+"""
 
 PRETTY = {
     "milestone": "genuine milestone",
@@ -80,6 +111,22 @@ BOOTSTRAP_JS = r"""
       18%{opacity:1;transform:translateX(-50%) scaleY(1)}
       55%{opacity:1;width:130%;left:50%;transform:translateX(-50%) scaleY(1)}
       100%{opacity:0;width:170%;left:105%;transform:translateX(-50%) scaleY(.6)} }
+
+    /* The Gojo clip drives the channel beat when available: screen blend
+       keys its black background out against the dim backdrop, the orbs
+       stand down, and every beat stretches to land on the clip's starburst
+       at ~2.2s. */
+    .lie-chan { position:absolute; left:50%; top:50%; width:340px; height:340px;
+      margin:-170px 0 0 -170px; object-fit:contain; opacity:0;
+      pointer-events:none; mix-blend-mode:screen;
+      animation:lieChan 2.38s linear forwards; }
+    @keyframes lieChan { 0%{opacity:0;transform:scale(.82)}
+      7%{opacity:1;transform:scale(1)} 88%{opacity:1;transform:scale(1.05)}
+      100%{opacity:0;transform:scale(1.14)} }
+    .lie-fx.hasvideo { animation-duration:3s; }
+    .lie-fx.hasvideo .lie-orb { display:none; }
+    .lie-fx.hasvideo .lie-flash { animation-delay:2.06s; }
+    .lie-fx.hasvideo .lie-beam  { animation-delay:2.16s; }
 
     /* The aftermath: a hole punched straight through the post. */
     .lie-hole { position:absolute; left:50%; top:50%; pointer-events:none;
@@ -154,9 +201,19 @@ BOOTSTRAP_JS = r"""
       fx.className = 'lie-fx';
       fx.innerHTML = '<div class="lie-orb b"></div><div class="lie-orb r"></div>' +
                      '<div class="lie-flash"></div><div class="lie-beam"></div>';
+      const clip = this.clipUrl;
+      if (clip) {
+        fx.classList.add('hasvideo');
+        const vid = document.createElement('video');
+        vid.className = 'lie-chan';
+        vid.muted = true; vid.playsInline = true; vid.src = clip;
+        fx.prepend(vid);
+        vid.play().catch(() => {});
+      }
       card.appendChild(fx);
-      setTimeout(() => this.hole(card, key, v), 660);   // as the beam passes
-      setTimeout(() => fx.remove(), 1400);
+      const holeAt = clip ? 2260 : 660;   // as the beam passes through
+      setTimeout(() => this.hole(card, key, v), holeAt);
+      setTimeout(() => fx.remove(), clip ? 3050 : 1400);
     },
 
     scan() {
@@ -205,6 +262,14 @@ def watch(model_path: Path, poll: float = 1.2) -> None:
     args = [list(TEXT_SELECTORS), list(POST_SELECTORS), HOLE_URI]
     scored = 0
 
+    clip_path = next((p for p in CLIP_PATHS if p.exists()), None)
+    clip_b64 = (
+        base64.b64encode(clip_path.read_bytes()).decode("ascii")
+        if clip_path else None
+    )
+    if clip_path:
+        print(f"Gojo clip loaded ({clip_path}); it will drive the channel beat.")
+
     with sync_playwright() as pw:
         ctx = pw.chromium.launch_persistent_context(
             user_data_dir=str(PROFILE_DIR),
@@ -220,6 +285,10 @@ def watch(model_path: Path, poll: float = 1.2) -> None:
                 time.sleep(poll)
                 try:
                     page.evaluate(BOOTSTRAP_JS, args)   # idempotent; survives navigation
+                    if clip_b64 and page.evaluate(
+                        "window.__lie.clipUrl === undefined"
+                    ):
+                        page.evaluate(CLIP_LOAD_JS, clip_b64)
                     fresh = page.evaluate("window.__lie.scan()") or []
                 except Exception:
                     continue    # mid-navigation; try again next tick
