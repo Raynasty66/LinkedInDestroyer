@@ -4,9 +4,8 @@
 // this script only reads post text from the DOM, asks the background worker
 // for verdicts, and plays the effect. Nothing leaves the machine.
 //
-// A slop post is pierced the moment it is actually on screen. The blast does
-// not remove the post: a hole is blown straight through it and it stays in
-// the feed with a one-line note and an undo link.
+// A slop post is pierced the moment it is actually on screen: the crash
+// blows it apart and leaves a hole punched straight through the card.
 
 (() => {
   if (window.top !== window) return; // main frame only
@@ -100,19 +99,18 @@
     /* Two fates for the pieces: the ones on top blast OUTWARD from the
        impact; the ones underneath break off and FALL -- a slight kick,
        then gravity takes them, rolling as they drop down the feed. */
-    .lie-piece.out { animation:lieBurstOut cubic-bezier(.15,.55,.45,1) forwards; }
+    .lie-piece.out { animation:lieBurstOut cubic-bezier(.1,.6,.35,1) forwards; }
     @keyframes lieBurstOut {
       0%{opacity:1; transform:translate(0,0) rotate(0)}
-      60%{opacity:1}
+      92%{opacity:1}
       100%{opacity:0;
-        transform:translate(var(--dx), calc(var(--dy) + 120px))
-        rotate(var(--rot))} }
+        transform:translate(var(--dx), var(--dy)) rotate(var(--rot))} }
     .lie-piece.fall { animation:lieBurstFall cubic-bezier(.5,.06,.85,.4) forwards; }
     @keyframes lieBurstFall {
       0%{opacity:1; transform:translate(0,0) rotate(0)}
       14%{transform:translate(calc(var(--dx) * .3), 12px)
         rotate(calc(var(--rot) * .25))}
-      82%{opacity:1}
+      92%{opacity:1}
       100%{opacity:0;
         transform:translate(var(--dx), var(--dy)) rotate(var(--rot))} }
 
@@ -138,8 +136,6 @@
     @keyframes lieHole {
       0%{opacity:0;transform:translate(-50%,-50%) scale(.25) rotate(-18deg)}
       100%{opacity:1;transform:translate(-50%,-50%) scale(1) rotate(0)} }
-    .lie-note { font-size:12px; color:#888; padding:4px 16px 8px; }
-    .lie-note a { color:#888; text-decoration:underline; cursor:pointer; }
 
     /* The conjuring, on the page itself: blue gathers from the left edge,
        red from the right, and they merge into one purple hue over all of
@@ -281,7 +277,6 @@
   const verdicts = new Map();
   const asked = new Set();
   const animated = new Set();
-  const undone = new Set();
   let firing = false;  // one spectacle at a time; the next slop post waits
   let serverDown = false;
 
@@ -300,7 +295,7 @@
     return r.bottom > 0 && r.top < innerHeight && r.height > 0;
   };
 
-  function hole(card, key, v) {
+  function hole(card) {
     if (card.querySelector(":scope > .lie-hole")) return;
     card.style.position = "relative";
     const h = document.createElement("div");
@@ -310,70 +305,78 @@
     // posts included -- with the cracks spilling past the edges.
     h.style.width = card.offsetWidth * 1.75 + "px";
     h.style.height = card.offsetHeight * 1.75 + "px";
-    const n = document.createElement("div");
-    n.className = "lie-note";
-    n.innerHTML = "hollow purple &mdash; <span></span> &middot; <a>undo</a>";
-    n.querySelector("span").textContent = v.label + " " + v.score.toFixed(2);
-    n.querySelector("a").onclick = () => {
-      undone.add(key);
-      h.remove();
-      n.remove();
-    };
     card.appendChild(h);
-    card.appendChild(n);
   }
 
   function shatter(card) {
     const w = card.offsetWidth;
     const h = card.offsetHeight;
+    const view = card.getBoundingClientRect();
     const wrap = document.createElement("div");
     wrap.className = "lie-burst";
     const src = card.cloneNode(true);
     src.querySelectorAll(
-      ".lie-fx,.lie-hole,.lie-note,.lie-burst,.lie-shard,.lie-spark," +
-      "video,iframe"
+      ".lie-fx,.lie-hole,.lie-burst,.lie-shard,.lie-spark,video,iframe"
     ).forEach((e) => e.remove());
     src.removeAttribute("data-lie-verdict");
-    const N = 8;
-    const jit = Array.from({ length: N + 1 }, () => Math.random() * 0.5 - 0.25);
-    jit[N] = jit[0];  // wedges must tile the full circle exactly
+
+    // Randomized fracture: spokes fan out from a jittered impact point and
+    // most sectors crack AGAIN partway along, so every shatter is its own
+    // web of lines. Small inner chunks and low pieces roll down and fall
+    // past the bottom of the tab; the rest are hurled clean out of it.
+    const cx = 50 + Math.random() * 24 - 12;
+    const cy = 50 + Math.random() * 24 - 12;
+    const N = 7;
+    const jit = Array.from({ length: N + 1 },
+      () => Math.random() * 0.55 - 0.275);
+    jit[N] = jit[0];  // the spokes must tile the full circle exactly
+    const pt = (a, rad) =>
+      cx + Math.cos(a) * rad + "% " + (cy + Math.sin(a) * rad) + "%";
+    const fallDepth = innerHeight - view.top + 240;
     for (let i = 0; i < N; i++) {
       const a0 = ((i + jit[i]) / N) * 2 * Math.PI;
       const a1 = ((i + 1 + jit[i + 1]) / N) * 2 * Math.PI;
       const am = (a0 + a1) / 2;
-      const pt = (a) =>
-        50 + Math.cos(a) * 160 + "% " + (50 + Math.sin(a) * 160) + "%";
-      const p = document.createElement("div");
-      p.style.clipPath =
-        `polygon(50% 50%, ${pt(a0)}, ${pt(am)}, ${pt(a1)})`;
-      const c = src.cloneNode(true);
-      c.style.cssText =
-        `width:${w}px;height:${h}px;margin:0;pointer-events:none;`;
-      p.appendChild(c);
-      if (Math.sin(am) > -0.15) {
-        // Lower pieces snap off and drop, rolling as gravity takes them.
-        p.className = "lie-piece fall";
-        p.style.setProperty(
-          "--dx", Math.cos(am) * (40 + Math.random() * 110) + "px");
-        p.style.setProperty("--dy", 430 + Math.random() * 360 + "px");
-        p.style.setProperty(
-          "--rot", (Math.random() < 0.5 ? -1 : 1) *
-            (160 + Math.random() * 260) + "deg");
-        p.style.animationDuration = 1.6 + Math.random() * 0.8 + "s";
-      } else {
-        // Upper pieces take the blast head-on and are hurled outward.
-        p.className = "lie-piece out";
-        p.style.setProperty(
-          "--dx", Math.cos(am) * (w * 0.55 + Math.random() * 140) + "px");
-        p.style.setProperty(
-          "--dy", Math.sin(am) * (h * 0.55 + Math.random() * 140) + "px");
-        p.style.setProperty("--rot", Math.random() * 150 - 75 + "deg");
-        p.style.animationDuration = 0.9 + Math.random() * 0.5 + "s";
-      }
-      wrap.appendChild(p);
+      const rf = 28 + Math.random() * 26;  // where the sector cracks again
+      const polys = Math.random() < 0.7
+        ? [`polygon(${cx}% ${cy}%, ${pt(a0, rf)}, ${pt(am, rf * 1.25)}, ` +
+             `${pt(a1, rf)})`,
+           `polygon(${pt(a0, rf)}, ${pt(am, rf * 1.25)}, ${pt(a1, rf)}, ` +
+             `${pt(a1, 170)}, ${pt(am, 185)}, ${pt(a0, 170)})`]
+        : [`polygon(${cx}% ${cy}%, ${pt(a0, 170)}, ${pt(am, 185)}, ` +
+             `${pt(a1, 170)})`];
+      polys.forEach((poly, k) => {
+        const p = document.createElement("div");
+        p.style.clipPath = poly;
+        const c = src.cloneNode(true);
+        c.style.cssText =
+          `width:${w}px;height:${h}px;margin:0;pointer-events:none;`;
+        p.appendChild(c);
+        const inner = polys.length === 2 && k === 0;
+        if (inner || Math.sin(am) > 0.35) {
+          p.className = "lie-piece fall";
+          p.style.setProperty(
+            "--dx", Math.cos(am) * (40 + Math.random() * 120) + "px");
+          p.style.setProperty(
+            "--dy", fallDepth + Math.random() * 260 + "px");
+          p.style.setProperty(
+            "--rot", (Math.random() < 0.5 ? -1 : 1) *
+              (170 + Math.random() * 280) + "deg");
+          p.style.animationDuration = 1.7 + Math.random() * 0.9 + "s";
+        } else {
+          p.className = "lie-piece out";
+          const reach =
+            Math.max(innerWidth, innerHeight) * (0.85 + Math.random() * 0.4);
+          p.style.setProperty("--dx", Math.cos(am) * reach + "px");
+          p.style.setProperty("--dy", Math.sin(am) * reach + "px");
+          p.style.setProperty("--rot", Math.random() * 220 - 110 + "deg");
+          p.style.animationDuration = 1 + Math.random() * 0.5 + "s";
+        }
+        wrap.appendChild(p);
+      });
     }
     card.appendChild(wrap);
-    setTimeout(() => wrap.remove(), 3000);
+    setTimeout(() => wrap.remove(), 3200);
   }
 
   function debris(card) {
@@ -408,10 +411,9 @@
   }
 
   function nuke(card, key, v) {
-    if (undone.has(key)) return;
     if (card.querySelector(":scope > .lie-hole")) return;
     if (card.querySelector(":scope > .lie-fx")) return;      // mid-animation
-    if (animated.has(key)) { hole(card, key, v); return; }   // recycled node
+    if (animated.has(key)) { hole(card); return; }           // recycled node
     if (!inView(card)) return;   // fire only once it is actually on screen
     if (firing) return;          // another nuke is mid-flight; retry next tick
     firing = true;
@@ -443,7 +445,7 @@
     }, flyAt);
     setTimeout(() => playSound("impact", 0.8), impactAt);
     setTimeout(() => {
-      hole(card, key, v);
+      hole(card);
       shatter(card);
       debris(card);
     }, holeAt);
@@ -458,6 +460,9 @@
     }
     const fresh = [];
     for (const n of nodes) {
+      // The shatter pieces are clones of real posts -- the scanner must
+      // never mistake flying wreckage for a post and nuke it again.
+      if (n.closest(".lie-burst")) continue;
       const text = (n.innerText || "").trim();
       if (text.length < 40) continue;
       const key = text.slice(0, 200).toLowerCase();

@@ -24,9 +24,9 @@ errs toward letting slop through rather than eating a real milestone.
 
 1. Open `chrome://extensions`, enable **Developer mode** (top right).
 2. **Load unpacked** → pick the `extension/` folder.
-3. Browse LinkedIn. Slop is pierced the moment it scrolls into view, with a
-   one-line note and an undo link. First score takes a few seconds while the
-   model loads.
+3. Browse LinkedIn. Slop is blown apart the moment it scrolls into view.
+   First score takes a few seconds while the model loads. Every scored post
+   carries a `data-lie-verdict` attribute if you want to inspect decisions.
 
 `extension/` is fully self-contained: the MiniLM encoder as ONNX
 (`model/encoder.onnx`, built by `lie export`), the tokenizer and logistic
