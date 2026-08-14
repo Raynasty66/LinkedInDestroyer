@@ -1,4 +1,4 @@
-"""LinkedInExploder CLI.
+"""LinkedInDestroyer CLI.
 
 Build once:   lie corpus  ->  lie label  ->  lie train
 Use forever:  lie predict / lie score

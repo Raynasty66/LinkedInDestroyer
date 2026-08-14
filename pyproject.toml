@@ -1,5 +1,5 @@
 [project]
-name = "linkedin-exploder"
+name = "linkedin-destroyer"
 version = "0.1.0"
 description = "Multi-label slop classifier for LinkedIn posts"
 requires-python = ">=3.10"

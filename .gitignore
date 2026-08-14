@@ -1,8 +1,14 @@
-﻿data/
-models/
+data/
+models/*
+!models/slop.joblib
+# Anime-derived footage stays out of the repo by default; the demo falls back
+# to CSS orbs without it. `git add -f demo/assets/*.mp4` to ship it anyway.
+demo/assets/*.mp4
+demo/assets/*.webm
 evals/
 .env
 __pycache__/
 *.pyc
 .venv/
 fxframes/
+OVERNIGHT.md

@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 PAGE = """<!doctype html>
-<html><head><meta charset="utf-8"><title>LinkedInExploder</title>
+<html><head><meta charset="utf-8"><title>LinkedInDestroyer</title>
 <style>
   :root {
     --bg:#0f0d15; --panel:#191527; --line:#2c2542; --ink:#e8e4f0;
@@ -55,7 +55,7 @@ PAGE = """<!doctype html>
     border-top:1px solid var(--line); padding-top:14px; }
   .err { color:#f87171; }
 </style></head><body><main>
-  <h1>LinkedInExploder</h1>
+  <h1>LinkedInDestroyer</h1>
   <p class="sub">Paste a LinkedIn post. Scored locally &mdash; nothing is uploaded.</p>
   <textarea id="t" placeholder="Paste the post here..." autofocus></textarea>
   <button id="b" onclick="go()">Analyze</button>

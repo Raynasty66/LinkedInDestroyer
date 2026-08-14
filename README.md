@@ -1,115 +1,78 @@
-# LinkedInExploder
+# LinkedInDestroyer
 
-A multi-label classifier that scores LinkedIn posts for slop. Once trained it
-runs entirely offline — no API calls, no network, ~5ms per post.
+A trained classifier that tells LinkedIn slop from posts worth reading — and a
+Hollow Purple animation to disintegrate the slop with.
 
-Four independent scores per post, because these genuinely co-occur:
+It scores a post on six axes. Two protect it, four condemn it:
 
-| Label | What it catches |
-|---|---|
-| `self_promo` | Humblebrags, product plugs dressed as lessons, "link in comments" |
-| `ai_generated` | LLM prose texture — balanced clauses, rule-of-three lists, no specifics |
-| `engagement_bait` | Broetry, "Agree?", manufactured controversy, comment farming |
-| `fake_story` | The janitor with the aphorism. The candidate rejected then hired. |
+| axis | verdict | what it means |
+|---|---|---|
+| `milestone` | keep | a real achievement, shared because it happened |
+| `helpful_info` | keep | the reader learns something checkable |
+| `commercial_pitch` | nuke | the post is a funnel — courses, decks, "we're building an AI-native platform" |
+| `empty_content` | nuke | strip the confident tone and nothing remains |
+| `engagement_bait` | nuke | broetry and "Agree? 👇" comment farming |
+| `fabricated_story` | nuke | the janitor did not say that |
 
-Independent scoring means you can nuke AI slop hard while tolerating some
-self-promotion — each label has its own threshold.
+The design principle: **someone being proud of their own life is not slop.**
+The keep axes exist so an honest "I passed my cert" post has a correct home
+and never gets misfiled as a pitch. Thresholds are tuned so that ~90% of what
+gets nuked is genuinely slop; the model deliberately errs toward letting slop
+through rather than eating a real milestone.
 
-## Architecture
+## Try it (no setup beyond Python)
 
-```
-BUILD (once, needs an API key)          RUNTIME (forever, offline)
-──────────────────────────────          ──────────────────────────
-lie corpus   HuggingFace ─┐
-                          │
-lie label    Claude ──────┤             lie score
-                          ▼                 │
-                   labels.jsonl             ▼
-                          │             slop.joblib
-lie train     ────────────┴──────────►      │
-                                            ▼
-                                    {self_promo: 0.91,
-                                     ai_generated: 0.84, ...}
-```
+Requires Python 3.10+ and [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
-Claude appears exactly once, to manufacture the training labels. After
-`lie train` writes `models/slop.joblib`, nothing in the inference path imports
-`label.py` or reads an API key. You can delete the key and the classifier keeps
-working.
-
-The model is MiniLM sentence embeddings (384d) plus eight structural features,
-fed to one calibrated logistic regression per label. It trains in seconds on
-CPU and the structural coefficients are inspectable via `lie inspect`.
-
-## Setup
-
-```sh
+```bash
+git clone <this repo>
+cd LinkedInDestroyer
 uv sync
+uv run lie paste        # opens a local page: paste a post, see the scores
 ```
 
-## Build the model
+Or from the terminal:
 
-```sh
-lie corpus                      # fetch + normalize ~3,500 public posts
-export ANTHROPIC_API_KEY=sk-... # only needed for the next step
-lie label                       # Claude scores them (batch API, ~30-60 min)
-lie train                       # fit the classifier, print per-label metrics
+```bash
+uv run lie score "Thrilled to announce our AI-powered synergy platform! DM me for the deck."
 ```
 
-`lie label` submits everything as one batch at half price, with the rubric
-prompt-cached across all requests. It prints a batch id — if you lose the
-terminal, resume with `lie label --batch-id msgbatch_...` rather than paying
-twice.
+The first run downloads the sentence encoder (~90 MB, one time). After that
+everything runs offline — the trained model is in the repo (`models/slop.joblib`,
+11 KB) and nothing you paste ever leaves your machine.
 
-Try it on a subset first to see labels before committing to the whole corpus:
+## The Hollow Purple
 
-```sh
-lie label --limit 100
+Open `demo/hollow-purple.html` in a browser and press the button: blue and red
+converge, collide, and a purple lance pierces the post, which disintegrates
+along the beam (SVG turbulence displacement, not a fade) and collapses into a
+tombstone. If a Gojo channeling clip is present at
+`demo/assets/gojo-channel-key.mp4` it drives the channeling beat; without it,
+CSS orbs play. See `demo/assets/README.txt` for the clip pipeline.
+
+## How the model was built (and how to rebuild it on your own feed)
+
+The classifier is a sentence-transformer embedding (all-MiniLM-L6-v2) plus
+eight structural features (line shape, emoji density, fake-bold unicode…)
+feeding one logistic regression per axis. Small on purpose: it runs anywhere,
+instantly, forever, with no API in the inference path.
+
+Training data is real posts collected from a logged-in feed with Playwright —
+there is no usable public corpus of multi-author LinkedIn posts. The pipeline:
+
+```bash
+uv run lie feed --target 300   # scroll your own feed (sign in once; paced, human-like)
+uv run lie annotate            # hand-label a gold set in a local UI
+uv run lie label               # one-time bulk labeling (build step, needs an API key)
+uv run lie train               # fit + tune thresholds, writes models/slop.joblib
+uv run lie inspect             # see what it learned
 ```
 
-## Use it
+Labeling quality is checked two ways: a hand-labeled gold set, and
+double-blind labeling of a shared chunk (last measured: 33–36/36 per-axis
+agreement). Thresholds are tuned on out-of-fold predictions against a 90%
+precision target; an axis that can't fire without eating honest posts gets
+its autonomous flagging disabled until there's more data.
 
-```sh
-lie score "Agree? 👇 I rejected a candidate, then hired him. Here's why..."
-# NUKE (engagement_bait 0.99)   self_promo=0.15  ai_generated=0.01 *engagement_bait=0.99
-
-echo "$POST" | lie score --json
-lie predict feed.jsonl --only-slop
-lie inspect                     # what the model learned, and how well
-```
-
-In Python:
-
-```python
-from lie.predict import Classifier
-
-clf = Classifier()              # loads once
-verdict = clf.score(post_text)
-if verdict.is_slop:
-    label, score = verdict.worst
-    print(f"nuked: {label} {score:.2f}")
-```
-
-## Tuning
-
-Thresholds live in `src/lie/schema.py` and are stored on the trained model, so
-you can adjust aggressiveness without retraining. They start conservative —
-erring toward false negatives rather than eating good posts.
-
-The rubric in the same file is what Claude labels against. Editing it and
-re-running `lie label` is the main way to change what the classifier considers
-slop; everything downstream reads `LABELS` rather than hardcoding the four axes.
-
-## Data notes
-
-Two public corpora feed the training set: ~950 genuine scraped posts, and
-~2,540 LLM-authored ones. The second is useful weak signal for `ai_generated`
-but it is a *source* artifact — a classifier can learn "this came from the
-synthetic dataset" instead of "this reads like a machine wrote it." Watch for
-a suspiciously high `ai_generated` score in `lie train` output; if it is near
-1.0, the model found the shortcut rather than the signal.
-
-Scraped corpora arrive with UTF-8 decoded as latin-1, so `corpus.py` repairs
-the encoding — but it measures `styled_char_ratio` *before* repairing, because
-a post written in mathematical-bold unicode is telling you something real
-about its author.
+Collected feed data and the browser session stay in `data/`, which is
+gitignored and never ships.

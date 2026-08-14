@@ -1043,7 +1043,7 @@ wheels = [
 ]
 
 [[package]]
-name = "linkedin-exploder"
+name = "linkedin-destroyer"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
