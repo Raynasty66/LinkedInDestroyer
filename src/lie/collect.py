@@ -31,19 +31,24 @@ from .corpus import normalize
 
 PROFILE_DIR = Path("data/browser")
 
-# LinkedIn ships new class names constantly, so try several and take whichever
-# finds content. Ordered most- to least-specific.
+# LinkedIn migrated off CSS-class-based markup to a component system keyed on
+# data-view-name. The legacy selectors below all return 0 on the current site
+# and are kept only as a fallback for older//A-B-tested layouts.
+#
+# Verified against the live feed:
+#   feed-full-update  the whole post card
+#   feed-commentary   the post body text
+#   feed-actor        the author line
 POST_SELECTORS = (
-    "div.feed-shared-update-v2",
-    "div[data-urn*='activity']",
-    "div[data-id*='urn:li:activity']",
-    "article",
+    "[data-view-name='feed-full-update']",
+    "div.feed-shared-update-v2",           # legacy
+    "div[data-urn*='activity']",           # legacy
+    "article",                             # legacy
 )
 TEXT_SELECTORS = (
-    "div.update-components-text",
-    "div.feed-shared-inline-show-more-text",
-    "span.break-words",
-    ".update-components-update-v2__commentary",
+    "[data-view-name='feed-commentary']",
+    "div.update-components-text",          # legacy
+    "span.break-words",                    # legacy
 )
 
 
@@ -54,50 +59,70 @@ def _pause(low: float = 1.4, high: float = 3.2) -> None:
 def _expand(page) -> None:
     """Click 'see more' so truncated posts yield their full text.
 
-    Worth the extra clicks: the fold is exactly where broetry hides its payload,
-    and a truncated post is a mislabeled post.
+    Worth the extra clicks: the fold is exactly where broetry hides its
+    payload, and a post truncated at '…more' is a mislabeled post.
+
+    Done in one JS pass rather than Playwright clicks — there can be a dozen
+    per screen, and round-tripping each one is slow enough to be noticeable.
     """
-    for sel in ("button.see-more", "button[aria-label*='see more']",
-                "button.feed-shared-inline-show-more-text__see-more-less-toggle"):
-        for btn in page.locator(sel).all()[:25]:
-            try:
-                if btn.is_visible():
-                    btn.click(timeout=1200)
-                    time.sleep(0.12)
-            except Exception:
-                pass
+    try:
+        page.evaluate(
+            """() => {
+                const hit = [...document.querySelectorAll('button, span[role="button"]')]
+                  .filter(b => {
+                    const t = (b.innerText || '').trim().toLowerCase();
+                    return t === '…more' || t === '...more' || t === 'see more' ||
+                           t.endsWith('more') && t.length < 12;
+                  });
+                hit.slice(0, 30).forEach(b => { try { b.click(); } catch (e) {} });
+                return hit.length;
+            }"""
+        )
+        time.sleep(0.4)
+    except Exception:
+        pass
 
 
 def _harvest(page) -> list[str]:
-    """Pull post text out of whatever the current DOM looks like."""
+    """Pull post text out of whatever the current DOM looks like.
+
+    Tries the text component directly first. On the live feed there are more
+    commentary nodes than post cards -- reposts nest a second commentary
+    inside the outer card -- so going direct picks up quoted content that a
+    card-first walk would flatten into its parent.
+    """
+    found: list[str] = []
+
+    for text_sel in TEXT_SELECTORS:
+        nodes = page.locator(text_sel)
+        count = nodes.count()
+        if count == 0:
+            continue
+        for i in range(count):
+            try:
+                text = nodes.nth(i).inner_text(timeout=800).strip()
+            except Exception:
+                continue
+            if text:
+                found.append(text)
+        if found:
+            return found
+
+    # Nothing matched a text component; fall back to whole-card text.
     for post_sel in POST_SELECTORS:
         cards = page.locator(post_sel)
         if cards.count() == 0:
             continue
-
-        found = []
         for i in range(cards.count()):
-            card = cards.nth(i)
-            text = ""
-            for text_sel in TEXT_SELECTORS:
-                node = card.locator(text_sel).first
-                try:
-                    if node.count():
-                        text = node.inner_text(timeout=800)
-                        if text.strip():
-                            break
-                except Exception:
-                    continue
-            if not text.strip():
-                try:
-                    text = card.inner_text(timeout=800)
-                except Exception:
-                    continue
-            if text.strip():
-                found.append(text.strip())
-
+            try:
+                text = cards.nth(i).inner_text(timeout=800).strip()
+            except Exception:
+                continue
+            if text:
+                found.append(text)
         if found:
             return found
+
     return []
 
 
@@ -148,8 +173,14 @@ def collect_linkedin(out_path: Path, target: int = 300, headless: bool = False) 
         new = 0
         stale_rounds = 0
 
+        # LinkedIn virtualizes the feed: off-screen posts are removed from the
+        # DOM as you scroll, and new ones lazy-load only once you approach the
+        # bottom. So a stale round means "nothing new rendered yet", not "feed
+        # exhausted" -- be patient, and scroll far enough to trigger the fetch.
+        PATIENCE = 20
+
         try:
-            while new < target and stale_rounds < 8:
+            while new < target and stale_rounds < PATIENCE:
                 _expand(page)
                 before = new
 
@@ -169,16 +200,23 @@ def collect_linkedin(out_path: Path, target: int = 300, headless: bool = False) 
                     if new >= target:
                         break
 
-                stale_rounds = stale_rounds + 1 if new == before else 0
-                page.mouse.wheel(0, random.randint(900, 1500))
-                _pause()
+                if new == before:
+                    stale_rounds += 1
+                    # Nothing new -- jump to the bottom to force a fetch, and
+                    # give the network a longer beat to answer.
+                    page.keyboard.press("End")
+                    _pause(2.5, 4.5)
+                else:
+                    stale_rounds = 0
+                    page.mouse.wheel(0, random.randint(1400, 2200))
+                    _pause()
         except KeyboardInterrupt:
             print("\n  Stopped.")
         finally:
             fh.close()
             ctx.close()
 
-        if stale_rounds >= 8:
+        if stale_rounds >= PATIENCE:
             print("  Feed stopped producing new posts.")
         print(f"\n{new} new posts -> {out_path}")
         return new
