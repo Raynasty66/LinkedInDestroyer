@@ -6,6 +6,9 @@ models/*
 demo/assets/*.mp4
 demo/assets/*.webm
 extension/*.mp4
+extension/*.webm
+extension/*.mp3
+extension/*.ogg
 evals/
 .env
 __pycache__/

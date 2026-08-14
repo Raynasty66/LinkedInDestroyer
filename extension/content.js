@@ -155,18 +155,27 @@
       .catch(() => loadClip(i + 1, retried)); // a 404 is definitive; move on
   })(0, false);
 
-  // Gojo conjuring Hollow Purple, if a sound file is bundled. Chrome may
-  // decline autoplay until the user has interacted with the page; a muted
-  // rejection is fine.
-  let soundUrl = null;
-  (function loadSound(i) {
-    const files = ["hollow-sound.mp3", "hollow-sound.ogg"];
+  // Two sounds, two moments: hollow-sound.* is Gojo conjuring (plays with
+  // the page charge), hollow-impact.* is the blast (plays as the hole
+  // punches). Chrome may decline autoplay until the user has interacted
+  // with the page; a muted rejection is fine.
+  const sounds = { conjure: null, impact: null };
+  function loadSound(slot, files, i) {
     if (i >= files.length) return;
     fetch(chrome.runtime.getURL(files[i]))
       .then((r) => (r.ok ? r.blob() : Promise.reject()))
-      .then((b) => { soundUrl = URL.createObjectURL(b); })
-      .catch(() => loadSound(i + 1));
-  })(0);
+      .then((b) => { sounds[slot] = URL.createObjectURL(b); })
+      .catch(() => loadSound(slot, files, i + 1));
+  }
+  loadSound("conjure", ["hollow-sound.mp3", "hollow-sound.ogg"], 0);
+  loadSound("impact", ["hollow-impact.mp3", "hollow-impact.ogg"], 0);
+
+  function playSound(slot, volume) {
+    if (!sounds[slot]) return;
+    const a = new Audio(sounds[slot]);
+    a.volume = volume;
+    a.play().catch(() => {});
+  }
 
   function conjure(ms) {
     if (document.querySelector(".lie-charge")) return;   // one at a time
@@ -176,11 +185,7 @@
     c.innerHTML = '<div class="b"></div><div class="r"></div><div class="p"></div>';
     document.body.appendChild(c);
     setTimeout(() => c.remove(), ms + 200);
-    if (soundUrl) {
-      const a = new Audio(soundUrl);
-      a.volume = 0.7;
-      a.play().catch(() => {});
-    }
+    playSound("conjure", 0.7);
   }
 
   const verdicts = new Map();
@@ -254,7 +259,10 @@
     const holeAt = !clipUrl ? 950 : clip.kind === "shot" ? 2200 : 2510;
     const doneAt = !clipUrl ? 1550 : clip.kind === "shot" ? 2900 : 3150;
     conjure(holeAt);   // page-wide blue+red merging to purple, ends on impact
-    setTimeout(() => hole(card, key, v), holeAt);
+    setTimeout(() => {
+      playSound("impact", 0.8);
+      hole(card, key, v);
+    }, holeAt);
     setTimeout(() => fx.remove(), doneAt);
   }
 
