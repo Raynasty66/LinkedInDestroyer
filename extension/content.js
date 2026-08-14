@@ -32,8 +32,10 @@
     /* One timeline for every mode, matched to the scene audio:
        0-2.2s incantation (charge), 2.2-4.1s the orb travels, 4.2s impact. */
     .lie-fx { position:absolute; inset:0; pointer-events:none; z-index:60; overflow:hidden;
-      background:rgba(8,4,16,.82); animation:lieDim 4.6s ease forwards; }
-    @keyframes lieDim { 0%{opacity:0} 12%{opacity:1} 82%{opacity:1}
+      background:rgba(8,4,16,.82); animation:lieDim 4.4s ease forwards; }
+    /* The dim holds until the very moment of impact, then cuts out with
+       the purple wash -- the hole appears as everything purple vanishes. */
+    @keyframes lieDim { 0%{opacity:0} 12%{opacity:1} 95%{opacity:1}
                         100%{opacity:0} }
     /* While the whoosh sound soars, the orb is still BEHIND the viewer:
        nothing on screen but its light rising up from the bottom edge,
@@ -75,6 +77,22 @@
       animation:lieBoom .38s ease-out forwards; }
     @keyframes lieBoom { 0%{opacity:1;transform:scale(.3)}
       55%{opacity:1;transform:scale(3.4)} 100%{opacity:0;transform:scale(5)} }
+    /* The destruction rumbles on after impact: chunks of the post tumble
+       out of the hole and violet embers spit outward, riding the tail of
+       the blast audio. Children of the post, so they scroll with it. */
+    .lie-shard { position:absolute; z-index:56; pointer-events:none;
+      background:#0c0b10; opacity:0;
+      clip-path:polygon(50% 0, 100% 38%, 78% 100%, 12% 82%, 0 30%);
+      animation:lieFall cubic-bezier(.5,.05,.9,.4) forwards; }
+    @keyframes lieFall { 0%{opacity:1; transform:translate(0,0) rotate(0)}
+      75%{opacity:1}
+      100%{opacity:0; transform:translate(var(--dx), 640px) rotate(var(--rot))} }
+    .lie-spark { position:absolute; z-index:56; pointer-events:none;
+      width:6px; height:6px; border-radius:50%; background:#e9d5ff;
+      box-shadow:0 0 12px 4px rgba(168,85,247,.85); opacity:0;
+      animation:lieSpark ease-out forwards; }
+    @keyframes lieSpark { 0%{opacity:1; transform:translate(0,0) scale(1.1)}
+      100%{opacity:0; transform:translate(var(--dx), var(--dy)) scale(.25)} }
     .lie-hole { position:absolute; left:50%; top:50%; pointer-events:none;
       z-index:55; background:url("${HOLE_URI}") center/100% 100% no-repeat;
       animation:lieHole .28s cubic-bezier(.2,.8,.3,1.25) forwards; }
@@ -121,7 +139,7 @@
       0%   { opacity:0;  transform:scale(2.1); }
       30%  { opacity:0;  transform:scale(2.1); }
       55%  { opacity:1;  transform:scale(1.35); }
-      92%  { opacity:.95; transform:scale(1); }
+      96%  { opacity:.95; transform:scale(1); }
       100% { opacity:0;  transform:scale(.98); } }
   `;
   document.head.appendChild(style);
@@ -265,6 +283,37 @@
     card.appendChild(n);
   }
 
+  function debris(card) {
+    const spawn = (cls, n, make) => {
+      for (let i = 0; i < n; i++) {
+        const d = document.createElement("div");
+        d.className = cls;
+        d.style.left = 50 + (Math.random() * 26 - 13) + "%";
+        d.style.top = 50 + (Math.random() * 18 - 9) + "%";
+        make(d);
+        card.appendChild(d);
+        setTimeout(() => d.remove(), 3600);
+      }
+    };
+    spawn("lie-shard", 12, (d) => {
+      const w = 7 + Math.random() * 15;
+      d.style.width = w + "px";
+      d.style.height = w * (0.6 + Math.random() * 0.8) + "px";
+      d.style.setProperty("--dx", (Math.random() * 260 - 130) + "px");
+      d.style.setProperty("--rot", (Math.random() * 760 - 380) + "deg");
+      d.style.animationDuration = 1.4 + Math.random() * 1.3 + "s";
+      d.style.animationDelay = Math.random() * 0.9 + "s";
+    });
+    spawn("lie-spark", 10, (d) => {
+      const a = Math.random() * 2 * Math.PI;
+      const r = 90 + Math.random() * 190;
+      d.style.setProperty("--dx", Math.cos(a) * r + "px");
+      d.style.setProperty("--dy", (Math.sin(a) * r - 40) + "px");
+      d.style.animationDuration = 0.6 + Math.random() * 1.1 + "s";
+      d.style.animationDelay = Math.random() * 0.7 + "s";
+    });
+  }
+
   function nuke(card, key, v) {
     if (undone.has(key)) return;
     if (card.querySelector(":scope > .lie-hole")) return;
@@ -283,7 +332,7 @@
     const loomAt = 2200;
     const flyAt = 3400;
     const holeAt = 4200;
-    const doneAt = 4900;
+    const doneAt = 4500;
     conjure(holeAt);   // page-wide blue+red merging to purple, ends on impact
     let loom = null;
     setTimeout(() => {
@@ -299,6 +348,7 @@
     setTimeout(() => {
       playSound("impact", 0.8);
       hole(card, key, v);
+      debris(card);
     }, holeAt);
     setTimeout(() => fx.remove(), doneAt);
   }
@@ -318,6 +368,9 @@
       if (!card) continue;
       const v = verdicts.get(key);
       if (v) {
+        // Visible from DevTools and scripts alike: what the model decided.
+        card.dataset.lieVerdict = v.slop
+          ? v.label + " " + v.score.toFixed(2) : "keep";
         if (v.slop) nuke(card, key, v);
       } else if (!asked.has(key)) {
         asked.add(key);
