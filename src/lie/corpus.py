@@ -85,6 +85,15 @@ def normalize(raw: str, post_id: str, source: str) -> Post | None:
 
     repaired = ftfy.fix_text(raw)
 
+    # LinkedIn's editor emits non-breaking and zero-width spaces liberally.
+    # ftfy leaves them alone (they are legitimate characters), but they split
+    # tokens for the embedder -- "from if to" is three unknown words
+    # instead of three common ones.
+    for ch in (" ", " ", " "):
+        repaired = repaired.replace(ch, " ")
+    for ch in ("​", "‌", "‍", "﻿"):
+        repaired = repaired.replace(ch, "")
+
     styled = sum(1 for ch in repaired if _is_styled(ch))
     letters = sum(1 for ch in repaired if ch.isalpha() or _is_styled(ch))
     styled_ratio = (styled / letters) if letters else 0.0

@@ -109,6 +109,21 @@ def label(
 
 
 @app.command()
+def annotate(
+    posts: Path = typer.Option(Path("data/raw/feed.jsonl"), help="Posts to label."),
+    gold: Path = typer.Option(Path("data/labeled/gold.jsonl")),
+    limit: int = typer.Option(80, help="How many to queue this session."),
+    port: int = typer.Option(8001),
+):
+    """Hand-label a sample of posts to check Claude's labeling against."""
+    from .annotate import serve
+
+    if not posts.exists():
+        raise typer.Exit(f"No posts at {posts}. Run `lie feed` first.")
+    serve(posts, gold, port=port, limit=limit)
+
+
+@app.command()
 def train(
     labels_path: Path = typer.Option(LABELS_PATH),
     out: Path = typer.Option(MODEL_PATH),
