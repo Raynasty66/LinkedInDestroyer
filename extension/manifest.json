@@ -1,8 +1,11 @@
 {
   "manifest_version": 3,
   "name": "LinkedInDestroyer",
-  "version": "0.1.0",
-  "description": "Hollow-purples LinkedIn slop as you scroll. Needs the local scorer running: uv run lie paste --no-browser",
+  "version": "0.2.2",
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
+  "description": "Hollow-purples LinkedIn slop as you scroll. The model runs entirely inside the extension; nothing leaves your machine.",
   "background": { "service_worker": "background.js" },
   "content_scripts": [
     {
@@ -11,7 +14,6 @@
       "run_at": "document_idle"
     }
   ],
-  "host_permissions": ["http://127.0.0.1:8000/*"],
   "web_accessible_resources": [
     {
       "resources": ["*.mp4"],

@@ -1,15 +1,9 @@
-"""Collect real posts by driving a real browser.
+"""Collect real posts from your own feed by driving a real browser.
 
 There is no usable public corpus of multi-author LinkedIn posts — everything
-on the Hub is job listings, profiles, or synthetic generations, and the one
-"real" set turned out to be 1,035 posts by a single author. So the data has to
-come from a browser that is actually logged in.
-
-Two sources, one mechanism:
-
-  linkedin  your own feed, which is the exact distribution you want to filter
-  reddit    r/LinkedInLunatics, which is other people's feeds pre-flagged as
-            cringe — good hard positives, useless for the `keep` categories
+on the Hub is job listings, profiles, or synthetic generations. So the data
+has to come from a browser that is actually logged in, and your own feed is
+the exact distribution you want to filter.
 
 The browser profile persists under data/browser/, so you sign in once and
 every later run reuses the session. Nothing is uploaded anywhere; posts land
@@ -266,114 +260,3 @@ def collect_linkedin(out_path: Path, target: int = 300, headless: bool = False) 
             print("  Feed stopped producing new posts.")
         print(f"\n{new} new posts -> {out_path}")
         return new
-
-
-UA = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36"
-)
-
-
-def collect_reddit(
-    out_path: Path, target: int = 200, subreddit: str = "LinkedInLunatics",
-    headless: bool = False
-) -> int:
-    """Pull text posts from a subreddit. Best-effort — Reddit fights this.
-
-    Caveats worth knowing before you spend time here:
-
-      * old.reddit.com now requires an account, so this uses www.reddit.com
-        and its `shreddit-post` web components.
-      * Headless Chromium is blocked outright (403, "blocked by network
-        security"), so this runs headed and Reddit still rate-limits it.
-      * r/LinkedInLunatics is overwhelmingly screenshots. Text yield is low;
-        image URLs are saved for separate OCR.
-      * Every post here is a negative example. The subreddit has no genuine
-        milestones in it, so it can train the nuke labels but never the keep
-        labels — treat it as a hard-positive test set, not a training corpus.
-    """
-    from playwright.sync_api import sync_playwright
-
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    seen: set[str] = set()
-    text_rows = 0
-    image_urls: list[str] = []
-
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch(
-            headless=headless, args=["--disable-blink-features=AutomationControlled"]
-        )
-        page = browser.new_page(viewport={"width": 1280, "height": 950}, user_agent=UA)
-        page.goto(
-            f"https://www.reddit.com/r/{subreddit}/top/?t=all",
-            wait_until="domcontentloaded",
-            timeout=45_000,
-        )
-        page.wait_for_timeout(4000)
-
-        fh = out_path.open("a", encoding="utf-8")
-        stale = 0
-        try:
-            while text_rows < target and stale < 6:
-                cards = page.locator("shreddit-post")
-                count = cards.count()
-                if count == 0:
-                    print("  Reddit returned no posts (gated or rate-limited).")
-                    break
-
-                before = text_rows
-                for i in range(count):
-                    card = cards.nth(i)
-                    try:
-                        title = card.get_attribute("post-title") or ""
-                    except Exception:
-                        continue
-                    if not title or title[:120] in seen:
-                        continue
-                    seen.add(title[:120])
-
-                    body = ""
-                    for sel in ('div[slot="text-body"]', '[slot="text-body"]', "div.md"):
-                        node = card.locator(sel).first
-                        try:
-                            if node.count():
-                                body = node.inner_text(timeout=800)
-                                if body.strip():
-                                    break
-                        except Exception:
-                            continue
-
-                    try:
-                        href = card.get_attribute("content-href") or ""
-                        if any(href.lower().endswith(e)
-                               for e in (".jpg", ".png", ".jpeg", ".webp")):
-                            image_urls.append(href)
-                    except Exception:
-                        pass
-
-                    # The Reddit title is the redditor's mockery, not the
-                    # LinkedIn post — only selftext is usable as a post example.
-                    post = normalize(body, f"reddit:{len(seen)}", "reddit_lunatics")
-                    if post is None:
-                        continue
-                    fh.write(json.dumps(post.to_dict(), ensure_ascii=False) + "\n")
-                    fh.flush()
-                    text_rows += 1
-                    if text_rows >= target:
-                        break
-
-                stale = stale + 1 if text_rows == before else 0
-                page.mouse.wheel(0, random.randint(1800, 2600))
-                _pause(2, 4)
-        except KeyboardInterrupt:
-            print("\n  Stopped.")
-        finally:
-            fh.close()
-            browser.close()
-
-    if image_urls:
-        img_path = out_path.with_name("reddit_images.txt")
-        img_path.write_text("\n".join(image_urls), encoding="utf-8")
-        print(f"{len(image_urls)} screenshot URLs -> {img_path} (OCR separately)")
-    print(f"{text_rows} text posts -> {out_path}")
-    return text_rows

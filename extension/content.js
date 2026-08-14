@@ -203,8 +203,9 @@
         if (!serverDown) {
           serverDown = true;
           console.info(
-            "[LinkedInDestroyer] local scorer not reachable -- start it with: " +
-            "uv run lie paste --no-browser"
+            "[LinkedInDestroyer] scorer not ready yet (the in-extension " +
+            "model loads on first use; retrying)" +
+            (resp && resp.error ? " -- " + resp.error : "")
           );
         }
         return;

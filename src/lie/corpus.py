@@ -1,14 +1,9 @@
-"""Corpus acquisition and normalization.
+"""Post normalization and structural features.
 
-The public LinkedIn datasets on the Hub are scraped, which means they arrive
-with UTF-8 bytes that were decoded as latin-1 somewhere upstream: bullets show
-up as 'â¢', apostrophes as 'â', and the mathematical-bold alphabet that
-LinkedIn influencers use for fake formatting turns into 'ð' soup.
-
-ftfy repairs that. We keep BOTH forms, because the mojibake is not just noise --
-a post written in mathematical-bold unicode is showing you something real about
-its author, so `styled_char_ratio` is computed before repair and kept as a
-feature.
+ftfy repairs any encoding damage in scraped text. We keep BOTH forms, because
+the mathematical-bold unicode LinkedIn influencers use for fake formatting is
+not just noise -- it says something real about the author, so
+`styled_char_ratio` is computed before repair and kept as a feature.
 """
 
 from __future__ import annotations
@@ -135,43 +130,3 @@ def normalize(
         image_urls=list(image_urls or []),
         image_alts=list(image_alts or []),
     )
-
-
-# Hub datasets that actually carry post *text* (most "linkedin" datasets on the
-# Hub are job listings). Verified row counts as of setup.
-SOURCES = {
-    "brianclone": {
-        "repo": "BrianClone/linkedin_posts",
-        "field": "text",
-        "note": "~1035 genuine scraped posts, with engagement metrics",
-    },
-    "sanjayram": {
-        "repo": "sanjayram-a/linkedin_posts",
-        "field": "output",
-        "note": "~2560 LLM-authored posts; weak positive signal for ai_generated",
-    },
-}
-
-
-def load_source(name: str, limit: int | None = None) -> list[Post]:
-    from datasets import load_dataset
-
-    spec = SOURCES[name]
-    ds = load_dataset(spec["repo"], split="train")
-    field = spec["field"]
-
-    posts: list[Post] = []
-    seen: set[str] = set()
-    for i, row in enumerate(ds):
-        if limit and len(posts) >= limit:
-            break
-        post = normalize(row.get(field) or "", f"{name}:{i}", name)
-        if post is None:
-            continue
-        # Scraped corpora repeat posts; dedupe on normalized prefix.
-        key = post.text[:200].lower()
-        if key in seen:
-            continue
-        seen.add(key)
-        posts.append(post)
-    return posts
