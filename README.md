@@ -45,12 +45,27 @@ uv run lie watch      # opens LinkedIn (sign in once); scroll normally,
                       # slop gets hollow-purpled in place as it renders
 ```
 
-Each slop post is pierced the moment it scrolls into view — orbs converge,
-the beam fires, and a hole is blown straight through the middle of the post.
-It stays in the feed, holed, with a one-line note naming the axis that fired
-and an undo link. Verdicts are cached per post for the session, so LinkedIn's
-feed virtualization gives recycled posts their holes back without replaying
-the animation.
+Each slop post is pierced the moment it scrolls into view — the charge-up
+plays (the Gojo clip if present, CSS orbs otherwise), the purple fires into
+the post, and a hole big enough to blot it out is blown straight through.
+The post stays in the feed, holed, with a one-line note naming the axis that
+fired and an undo link. Verdicts are cached per post for the session, so
+LinkedIn's feed virtualization gives recycled posts their holes back without
+replaying the animation.
+
+## Chrome extension (runs in your normal browser)
+
+The `extension/` folder is the same experience packaged for your everyday
+Chrome — no Playwright window. Scoring stays in the local model server:
+
+1. Start the scorer: `uv run lie paste --no-browser` (leave it running).
+2. Open `chrome://extensions`, enable **Developer mode**, click **Load
+   unpacked**, and pick the `extension/` folder.
+3. Browse LinkedIn normally. Slop gets hollow-purpled as it enters view.
+
+The Gojo clip is bundled if `extension/gojo-channel-key.mp4` exists (copy it
+from `demo/assets/`); without it the CSS orbs play. If the scorer isn't
+running the extension just idles and says so once in the console.
 
 The first run downloads the sentence encoder (~90 MB, one time). After that
 everything runs offline — the trained model is in the repo (`models/slop.joblib`,

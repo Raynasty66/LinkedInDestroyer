@@ -5,6 +5,7 @@ models/*
 # to CSS orbs without it. `git add -f demo/assets/*.mp4` to ship it anyway.
 demo/assets/*.mp4
 demo/assets/*.webm
+extension/*.mp4
 evals/
 .env
 __pycache__/

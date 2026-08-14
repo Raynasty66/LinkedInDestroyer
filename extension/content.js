@@ -1,0 +1,220 @@
+// LinkedInDestroyer content script: hollow-purples slop as you scroll.
+//
+// Scoring happens in the local model server (uv run lie paste --no-browser);
+// this script only reads post text from the DOM, asks the background worker
+// for verdicts, and plays the effect. Nothing leaves the machine.
+//
+// A slop post is pierced the moment it is actually on screen. The blast does
+// not remove the post: a hole is blown straight through it and it stays in
+// the feed with a one-line note and an undo link.
+
+(() => {
+  if (window.top !== window) return; // main frame only
+
+  const HOLE_URI = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyMDAgMjAwIj4KPHBhdGggZD0iTTE1NiAxMDAgTDE0OSAxMTggTDE0NCAxMzcgTDEyNSAxNDMgTDExMCAxNTQgTDkxIDE1MCBMNzIgMTQ5Ckw2MiAxMzIgTDQ4IDExOSBMNDggMTAwIEw0NiA4MSBMNjIgNjggTDczIDUyIEw5MSA1MCBMMTEwIDQ1IEwxMjYgNTUKTDE0NCA2MyBMMTQ4IDgzIFoiIGZpbGw9IiMwMDAiLz4KPHBhdGggZD0iTTE1NiAxMDAgTDE3MCA5NyBMMTgwIDEwMSBMMTkyIDk3IE0xNDkgMTE4IEwxNjMgMTI2IEwxNzAgMTM4Ck0xNDQgMTM3IEwxNTggMTUwIEwxNjIgMTYzIE0xMTAgMTU0IEwxMTQgMTcwIEwxMTAgMTgzIE05MSAxNTAgTDg2IDE2NwpNNjIgMTMyIEw0OCAxNDMgTDM4IDE0MiBNNDggMTAwIEwzMiAxMDMgTDIyIDk5IEwxMiAxMDIgTTQ2IDgxIEwzMCA3NApNNjIgNjggTDUwIDU0IEw0NiA0MiBNOTEgNTAgTDg3IDMzIEw5MSAyMiBNMTEwIDQ1IEwxMTYgMjgKTTE0NCA2MyBMMTU3IDUyIEwxNjggNTAiIHN0cm9rZT0iIzAwMCIgc3Ryb2tlLXdpZHRoPSIyIgpmaWxsPSJub25lIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPHBhdGggZD0iTTE0OCA4MyBMMTYyIDc3IE03MiAxNDkgTDY2IDE2MiBNMTI2IDU1IEwxMzIgNDAgTTQ4IDExOSBMMzQgMTI0Ck0xMjUgMTQzIEwxMzEgMTU2IE03MyA1MiBMNjQgNDQiIHN0cm9rZT0iIzAwMCIgc3Ryb2tlLXdpZHRoPSIxIgpmaWxsPSJub25lIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPC9zdmc+";
+
+  const TEXT_SELS = [
+    "[data-testid='expandable-text-box']",
+    "[data-view-name='feed-commentary']",
+    "div.update-components-text",
+    "span.break-words",
+  ];
+  const CARD_SELS = [
+    "[data-testid='mainFeed'] [role='listitem']",
+    "[data-view-name='feed-full-update']",
+    "div.feed-shared-update-v2",
+    "div[data-urn*='activity']",
+    "article",
+  ];
+
+  const style = document.createElement("style");
+  style.textContent = `
+    .lie-fx { position:absolute; inset:0; pointer-events:none; z-index:60; overflow:hidden;
+      background:rgba(8,4,16,.82); animation:lieDim 1.5s ease forwards; }
+    .lie-fx.hasvideo { animation-duration:3s; }
+    @keyframes lieDim { 0%{opacity:0} 12%{opacity:1} 82%{opacity:1}
+                        100%{opacity:0} }
+    .lie-orb { position:absolute; top:50%; left:50%; width:30px; height:30px;
+      margin:-15px 0 0 -15px; border-radius:50%; opacity:0; }
+    .lie-orb.b { background:radial-gradient(circle at 35% 35%,#fff,#38bdf8 42%,#0b4a7a 100%);
+      box-shadow:0 0 22px 9px rgba(56,189,248,.75);
+      animation:lieInL .5s cubic-bezier(.45,0,.85,.45) forwards; }
+    .lie-orb.r { background:radial-gradient(circle at 35% 35%,#fff,#ff2d3d 42%,#6d0713 100%);
+      box-shadow:0 0 22px 9px rgba(255,45,61,.7);
+      animation:lieInR .5s cubic-bezier(.45,0,.85,.45) forwards; }
+    @keyframes lieInL { 0%{opacity:0;transform:translateX(-260px) scale(.35)}
+      20%{opacity:1} 100%{opacity:1;transform:translateX(-14px) scale(1.15)} }
+    @keyframes lieInR { 0%{opacity:0;transform:translateX(260px) scale(.35)}
+      20%{opacity:1} 100%{opacity:1;transform:translateX(14px) scale(1.15)} }
+    .lie-flash { position:absolute; left:50%; top:50%; width:10px; height:10px;
+      margin:-5px 0 0 -5px; border-radius:50%; background:#fff; opacity:0;
+      animation:lieFlash .3s .48s ease-out forwards; }
+    @keyframes lieFlash { 0%{opacity:0;transform:scale(.4)}
+      35%{opacity:1;transform:scale(6)} 100%{opacity:0;transform:scale(13)} }
+    .lie-ball { position:absolute; left:50%; top:50%; width:90px; height:90px;
+      border-radius:50%; opacity:0; pointer-events:none;
+      background:radial-gradient(circle at 40% 40%, #fff, #d8b4fe 30%,
+        #a855f7 60%, #6d28d9 100%);
+      box-shadow:0 0 60px 30px rgba(168,85,247,.9),
+                 0 0 150px 75px rgba(124,58,237,.5);
+      animation:lieShot .5s .55s ease-in forwards; }
+    @keyframes lieShot {
+      0%{opacity:0;transform:translate(-50%,-50%) scale(.2)}
+      25%{opacity:1;transform:translate(-50%,-50%) scale(.9)}
+      70%{opacity:1;transform:translate(-50%,-50%) scale(2.6)}
+      100%{opacity:0;transform:translate(-50%,-50%) scale(3.4)} }
+    .lie-chan { position:absolute; left:50%; top:50%; width:340px; height:340px;
+      margin:-170px 0 0 -170px; object-fit:contain; opacity:0;
+      pointer-events:none; mix-blend-mode:screen;
+      animation:lieChan 2.38s linear forwards; }
+    @keyframes lieChan { 0%{opacity:0;transform:scale(.82)}
+      7%{opacity:1;transform:scale(1)} 88%{opacity:1;transform:scale(1.05)}
+      100%{opacity:0;transform:scale(1.14)} }
+    .lie-fx.hasvideo .lie-orb { display:none; }
+    .lie-fx.hasvideo .lie-flash { animation-delay:2.06s; }
+    .lie-fx.hasvideo .lie-ball  { animation-delay:2.16s; }
+    .lie-hole { position:absolute; left:50%; top:50%; pointer-events:none;
+      z-index:55; background:url("${HOLE_URI}") center/contain no-repeat;
+      animation:lieHole .28s cubic-bezier(.2,.8,.3,1.25) forwards; }
+    @keyframes lieHole {
+      0%{opacity:0;transform:translate(-50%,-50%) scale(.25) rotate(-18deg)}
+      100%{opacity:1;transform:translate(-50%,-50%) scale(1) rotate(0)} }
+    .lie-note { font-size:12px; color:#888; padding:4px 16px 8px; }
+    .lie-note a { color:#888; text-decoration:underline; cursor:pointer; }
+  `;
+  document.head.appendChild(style);
+
+  // The Gojo clip ships inside the extension; hand it to the page as a
+  // blob: URL (LinkedIn's CSP allows blob video -- its own player uses it).
+  // Missing file or refused play -> the CSS orbs run instead.
+  let clipUrl = null;
+  (function loadClip(attempt) {
+    fetch(chrome.runtime.getURL("gojo-channel-key.mp4"))
+      .then((r) => (r.ok ? r.blob() : Promise.reject()))
+      .then((b) => { clipUrl = URL.createObjectURL(b); })
+      .catch(() => {
+        if (attempt < 3) setTimeout(() => loadClip(attempt + 1), 1500);
+      });
+  })(0);
+
+  const verdicts = new Map();
+  const asked = new Set();
+  const animated = new Set();
+  const undone = new Set();
+  let serverDown = false;
+
+  const cardOf = (n) => {
+    const li = n.closest("[role='listitem']");
+    if (li) return li;
+    for (const sel of CARD_SELS) {
+      const c = n.closest(sel);
+      if (c) return c;
+    }
+    return null;
+  };
+
+  const inView = (el) => {
+    const r = el.getBoundingClientRect();
+    return r.bottom > 0 && r.top < innerHeight && r.height > 0;
+  };
+
+  function hole(card, key, v) {
+    if (card.querySelector(":scope > .lie-hole")) return;
+    card.style.position = "relative";
+    const h = document.createElement("div");
+    h.className = "lie-hole";
+    // Big on purpose: the hole should blot out the post, not decorate it.
+    const size = Math.min(card.offsetWidth * 0.95,
+                          Math.max(340, card.offsetHeight * 1.2));
+    h.style.width = h.style.height = size + "px";
+    const n = document.createElement("div");
+    n.className = "lie-note";
+    n.innerHTML = "hollow purple &mdash; <span></span> &middot; <a>undo</a>";
+    n.querySelector("span").textContent = v.label + " " + v.score.toFixed(2);
+    n.querySelector("a").onclick = () => {
+      undone.add(key);
+      h.remove();
+      n.remove();
+    };
+    card.appendChild(h);
+    card.appendChild(n);
+  }
+
+  function nuke(card, key, v) {
+    if (undone.has(key)) return;
+    if (card.querySelector(":scope > .lie-hole")) return;
+    if (animated.has(key)) { hole(card, key, v); return; }   // recycled node
+    if (!inView(card)) return;   // fire only once it is actually on screen
+    animated.add(key);
+    card.style.position = "relative";
+    const fx = document.createElement("div");
+    fx.className = "lie-fx";
+    fx.innerHTML =
+      '<div class="lie-orb b"></div><div class="lie-orb r"></div>' +
+      '<div class="lie-flash"></div><div class="lie-ball"></div>';
+    if (clipUrl) {
+      fx.classList.add("hasvideo");
+      const vid = document.createElement("video");
+      vid.className = "lie-chan";
+      vid.muted = true;
+      vid.playsInline = true;
+      vid.src = clipUrl;
+      fx.prepend(vid);
+      vid.play().catch(() => {});
+    }
+    card.appendChild(fx);
+    const holeAt = clipUrl ? 2510 : 950;
+    setTimeout(() => hole(card, key, v), holeAt);
+    setTimeout(() => fx.remove(), clipUrl ? 3150 : 1550);
+  }
+
+  function scan() {
+    let nodes = [];
+    for (const sel of TEXT_SELS) {
+      nodes = [...document.querySelectorAll(sel)];
+      if (nodes.length) break;
+    }
+    const fresh = [];
+    for (const n of nodes) {
+      const text = (n.innerText || "").trim();
+      if (text.length < 40) continue;
+      const key = text.slice(0, 200).toLowerCase();
+      const card = cardOf(n);
+      if (!card) continue;
+      const v = verdicts.get(key);
+      if (v) {
+        if (v.slop) nuke(card, key, v);
+      } else if (!asked.has(key)) {
+        asked.add(key);
+        fresh.push({ key, text });
+      }
+    }
+    return fresh;
+  }
+
+  function tick() {
+    const fresh = scan();
+    document.documentElement.dataset.lieScored = String(verdicts.size);
+    if (!fresh.length) return;
+    chrome.runtime.sendMessage({ type: "score", items: fresh }, (resp) => {
+      if (!resp || !resp.ok) {
+        // Server not running; let these posts be re-asked later.
+        fresh.forEach((f) => asked.delete(f.key));
+        if (!serverDown) {
+          serverDown = true;
+          console.info(
+            "[LinkedInDestroyer] local scorer not reachable -- start it with: " +
+            "uv run lie paste --no-browser"
+          );
+        }
+        return;
+      }
+      serverDown = false;
+      for (const [k, v] of Object.entries(resp.verdicts)) verdicts.set(k, v);
+      scan(); // apply immediately for anything on screen
+    });
+  }
+
+  setInterval(tick, 1200);
+  tick();
+})();

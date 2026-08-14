@@ -20,6 +20,10 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 from .fx import HOLE_URI
+from .schema import LABELS
+
+# Pretty per-axis names for the /batch endpoint the Chrome extension calls.
+PRETTY = {label.key: label.title.lower() for label in LABELS}
 
 CLIP_PATHS = (
     Path("demo/assets/gojo-channel-key.mp4"),
@@ -59,7 +63,10 @@ _PAGE_TEMPLATE = """<!doctype html>
     padding-top:12px; }
 
   /* ---- the Hollow Purple (the one non-basic thing on this page) ---- */
-  .fx { position:absolute; inset:0; pointer-events:none; overflow:visible;
+  /* overflow:hidden keeps the clip's black frame from spilling past short
+     posts -- inside the card it sits on the near-black dim, so it reads as
+     composited even where the screen blend is isolated by the z-index. */
+  .fx { position:absolute; inset:0; pointer-events:none; overflow:hidden;
     background:rgba(8,4,16,.82); animation:dim 1.35s ease forwards; }
   .fx.hasvideo { animation-duration:3s; }
   @keyframes dim { 0%{opacity:0} 10%{opacity:1} 84%{opacity:1} 100%{opacity:0} }
@@ -80,19 +87,19 @@ _PAGE_TEMPLATE = """<!doctype html>
     animation:flash .3s .5s ease-out forwards; }
   @keyframes flash { 0%{opacity:0;transform:scale(.4)}
     35%{opacity:1;transform:scale(7)} 100%{opacity:0;transform:scale(15)} }
-  .beam { position:absolute; left:50%; top:50%; height:24px; width:0;
-    margin-top:-12px; border-radius:12px; opacity:0;
-    background:linear-gradient(90deg, rgba(168,85,247,0) 0%,
-      rgba(168,85,247,.85) 12%, #fff 46%, #f5e9ff 54%,
-      rgba(168,85,247,.85) 88%, rgba(168,85,247,0) 100%);
-    box-shadow:0 0 32px 13px rgba(168,85,247,.72),
-               0 0 84px 32px rgba(124,58,237,.42);
-    animation:lance .55s .62s cubic-bezier(.2,.7,.3,1) forwards; }
-  @keyframes lance {
-    0%{opacity:0;width:0;left:50%;transform:translateX(-50%) scaleY(.25)}
-    18%{opacity:1;transform:translateX(-50%) scaleY(1)}
-    55%{opacity:1;width:150%;left:50%;transform:translateX(-50%) scaleY(1)}
-    100%{opacity:0;width:190%;left:112%;transform:translateX(-50%) scaleY(.6)} }
+  /* The shot: a violet sphere fired into the post. */
+  .ball { position:absolute; left:50%; top:50%; width:96px; height:96px;
+    border-radius:50%; opacity:0; pointer-events:none;
+    background:radial-gradient(circle at 40% 40%, #fff, #d8b4fe 30%,
+      #a855f7 60%, #6d28d9 100%);
+    box-shadow:0 0 60px 30px rgba(168,85,247,.9),
+               0 0 150px 75px rgba(124,58,237,.5);
+    animation:shot .5s .58s ease-in forwards; }
+  @keyframes shot {
+    0%{opacity:0;transform:translate(-50%,-50%) scale(.2)}
+    25%{opacity:1;transform:translate(-50%,-50%) scale(.9)}
+    70%{opacity:1;transform:translate(-50%,-50%) scale(2.6)}
+    100%{opacity:0;transform:translate(-50%,-50%) scale(3.4)} }
   .channel { position:absolute; left:50%; top:50%; width:340px; height:340px;
     margin:-170px 0 0 -170px; object-fit:contain; opacity:0; pointer-events:none;
     mix-blend-mode:screen; animation:chan .72s ease-out forwards; }
@@ -105,7 +112,7 @@ _PAGE_TEMPLATE = """<!doctype html>
     7%{opacity:1;transform:scale(1)} 88%{opacity:1;transform:scale(1.05)}
     100%{opacity:0;transform:scale(1.14)} }
   .fx.hasvideo .flash { animation-delay:2.06s; }
-  .fx.hasvideo .beam  { animation-delay:2.16s; }
+  .fx.hasvideo .ball  { animation-delay:2.16s; }
 
   /* The aftermath: a hole through the post, not a collapsed post. */
   .hole { position:absolute; left:50%; top:50%; pointer-events:none;
@@ -132,7 +139,7 @@ const FX_HTML =
   '<video class="channel" muted playsinline preload="auto">' +
   '<source src="/clip" type="video/mp4"></video>' +
   '<div class="orb blue"></div><div class="orb red"></div>' +
-  '<div class="flash"></div><div class="beam"></div>';
+  '<div class="flash"></div><div class="ball"></div>';
 
 /* Probe once: does the server have the Gojo clip? 404 -> CSS orbs. */
 let hasVideo = false;
@@ -170,14 +177,15 @@ function fire(){
     if(v){ try { v.currentTime = 0; v.play(); } catch(e) {} }
   }
   fx.style.display = 'block';
-  const holeAt = hasVideo ? 2260 : 700;
-  const doneAt = hasVideo ? 3000 : 1400;
+  const holeAt = hasVideo ? 2510 : 950;
+  const doneAt = hasVideo ? 3150 : 1550;
   setTimeout(() => {
     if(my !== runToken) return;
     const h = document.createElement('div');
     h.className = 'hole'; h.id = 'hole';
-    // Scale the hole to the post so it pierces it, not the whole page.
-    const size = Math.min(250, Math.max(90, post.offsetHeight * 1.1));
+    // Big on purpose: the hole should blot out the post, not decorate it.
+    const size = Math.min(post.offsetWidth * 0.95,
+                          Math.max(340, post.offsetHeight * 1.2));
     h.style.width = h.style.height = size + 'px';
     post.appendChild(h);
   }, holeAt);
@@ -293,9 +301,57 @@ def serve(model_path: Path, port: int = 8000, open_browser: bool = True) -> None
             self.end_headers()
             self.wfile.write(body)
 
+        def _json(self, payload: dict) -> None:
+            body = json.dumps(payload).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            # The Chrome extension's service worker calls this server from a
+            # chrome-extension:// origin; localhost-only binding is still the
+            # actual security boundary here.
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_OPTIONS(self):
+            self.send_response(204)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.end_headers()
+
         def do_POST(self):
             length = int(self.headers.get("Content-Length", 0))
             text = self.rfile.read(length).decode("utf-8", errors="replace")
+
+            if self.path == "/batch":
+                # [{key, text}, ...] -> {key: {slop, label, score}} with the
+                # label being the axis that actually FIRED, ready for the
+                # extension to render.
+                try:
+                    items = json.loads(text)
+                except json.JSONDecodeError:
+                    self._json({"error": "bad json"})
+                    return
+                out = {}
+                texts = [item.get("text", "") for item in items]
+                verdicts = clf.score_many(texts) if texts else []
+                for item, verdict in zip(items, verdicts):
+                    if verdict is None:
+                        out[item["key"]] = {"slop": False, "label": "", "score": 0.0}
+                        continue
+                    fired = sorted(
+                        ((k, s) for k, s in verdict.scores.items()
+                         if verdict.flagged.get(k)),
+                        key=lambda kv: -kv[1],
+                    )
+                    out[item["key"]] = {
+                        "slop": verdict.is_slop,
+                        "label": PRETTY.get(fired[0][0], fired[0][0]) if fired else "",
+                        "score": fired[0][1] if fired else 0.0,
+                    }
+                self._json(out)
+                return
 
             verdict = clf.score(text)
             if verdict is None:
@@ -307,13 +363,7 @@ def serve(model_path: Path, port: int = 8000, open_browser: bool = True) -> None
                     "flagged": verdict.flagged,
                     "thresholds": clf.model.thresholds,
                 }
-
-            body = json.dumps(payload).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            self._json(payload)
 
     url = f"http://localhost:{port}"
     print(f"  {url}\n\nPress Ctrl+C to stop.")

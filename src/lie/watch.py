@@ -77,7 +77,7 @@ BOOTSTRAP_JS = r"""
   const style = document.createElement('style');
   style.textContent = `
     /* The animation: dim the post, converge, collide, lance through. */
-    .lie-fx { position:absolute; inset:0; pointer-events:none; z-index:60;
+    .lie-fx { position:absolute; inset:0; pointer-events:none; z-index:60; overflow:hidden;
       background:rgba(8,4,16,.82); animation:lieDim 1.35s ease forwards; }
     @keyframes lieDim { 0%{opacity:0} 12%{opacity:1} 82%{opacity:1}
                         100%{opacity:0} }
@@ -98,19 +98,20 @@ BOOTSTRAP_JS = r"""
       animation:lieFlash .3s .48s ease-out forwards; }
     @keyframes lieFlash { 0%{opacity:0;transform:scale(.4)}
       35%{opacity:1;transform:scale(6)} 100%{opacity:0;transform:scale(13)} }
-    .lie-beam { position:absolute; left:50%; top:50%; height:22px; width:0;
-      margin-top:-11px; border-radius:11px; opacity:0;
-      background:linear-gradient(90deg, rgba(168,85,247,0) 0%,
-        rgba(168,85,247,.85) 12%, #fff 46%, #f5e9ff 54%,
-        rgba(168,85,247,.85) 88%, rgba(168,85,247,0) 100%);
-      box-shadow:0 0 30px 12px rgba(168,85,247,.72),
-                 0 0 80px 30px rgba(124,58,237,.42);
-      animation:lieLance .55s .58s cubic-bezier(.2,.7,.3,1) forwards; }
-    @keyframes lieLance {
-      0%{opacity:0;width:0;left:50%;transform:translateX(-50%) scaleY(.25)}
-      18%{opacity:1;transform:translateX(-50%) scaleY(1)}
-      55%{opacity:1;width:130%;left:50%;transform:translateX(-50%) scaleY(1)}
-      100%{opacity:0;width:170%;left:105%;transform:translateX(-50%) scaleY(.6)} }
+    /* The shot: the purple fires INTO the post -- a violet sphere that
+       swells from the charge point and blows through, not a sideways bar. */
+    .lie-ball { position:absolute; left:50%; top:50%; width:90px; height:90px;
+      border-radius:50%; opacity:0; pointer-events:none;
+      background:radial-gradient(circle at 40% 40%, #fff, #d8b4fe 30%,
+        #a855f7 60%, #6d28d9 100%);
+      box-shadow:0 0 60px 30px rgba(168,85,247,.9),
+                 0 0 150px 75px rgba(124,58,237,.5);
+      animation:lieShot .5s .55s ease-in forwards; }
+    @keyframes lieShot {
+      0%{opacity:0;transform:translate(-50%,-50%) scale(.2)}
+      25%{opacity:1;transform:translate(-50%,-50%) scale(.9)}
+      70%{opacity:1;transform:translate(-50%,-50%) scale(2.6)}
+      100%{opacity:0;transform:translate(-50%,-50%) scale(3.4)} }
 
     /* The Gojo clip drives the channel beat when available: screen blend
        keys its black background out against the dim backdrop, the orbs
@@ -126,7 +127,7 @@ BOOTSTRAP_JS = r"""
     .lie-fx.hasvideo { animation-duration:3s; }
     .lie-fx.hasvideo .lie-orb { display:none; }
     .lie-fx.hasvideo .lie-flash { animation-delay:2.06s; }
-    .lie-fx.hasvideo .lie-beam  { animation-delay:2.16s; }
+    .lie-fx.hasvideo .lie-ball  { animation-delay:2.16s; }
 
     /* The aftermath: a hole punched straight through the post. */
     .lie-hole { position:absolute; left:50%; top:50%; pointer-events:none;
@@ -170,8 +171,9 @@ BOOTSTRAP_JS = r"""
       card.style.position = 'relative';
       const h = document.createElement('div');
       h.className = 'lie-hole';
-      // Scale the hole to the post so it pierces it, not its neighbors.
-      const size = Math.min(260, Math.max(100, card.offsetHeight * 0.8));
+      // Big on purpose: the hole should blot out the post, not decorate it.
+      const size = Math.min(card.offsetWidth * 0.95,
+                            Math.max(340, card.offsetHeight * 1.2));
       h.style.width = h.style.height = size + 'px';
       const n = document.createElement('div');
       n.className = 'lie-note';
@@ -200,7 +202,7 @@ BOOTSTRAP_JS = r"""
       const fx = document.createElement('div');
       fx.className = 'lie-fx';
       fx.innerHTML = '<div class="lie-orb b"></div><div class="lie-orb r"></div>' +
-                     '<div class="lie-flash"></div><div class="lie-beam"></div>';
+                     '<div class="lie-flash"></div><div class="lie-ball"></div>';
       const clip = this.clipUrl;
       if (clip) {
         fx.classList.add('hasvideo');
@@ -211,9 +213,9 @@ BOOTSTRAP_JS = r"""
         vid.play().catch(() => {});
       }
       card.appendChild(fx);
-      const holeAt = clip ? 2260 : 660;   // as the beam passes through
+      const holeAt = clip ? 2510 : 950;   // as the shot rips through
       setTimeout(() => this.hole(card, key, v), holeAt);
-      setTimeout(() => fx.remove(), clip ? 3050 : 1400);
+      setTimeout(() => fx.remove(), clip ? 3150 : 1550);
     },
 
     scan() {
