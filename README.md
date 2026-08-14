@@ -54,6 +54,14 @@ imports from it), `corpus.py` (text cleanup + structural features),
 Collected posts and your browser session stay in `data/`, which is gitignored
 and never ships.
 
+## Better footage
+
+`BLENDER_BRIEF.md` is a complete render brief for producing the real shot in
+Blender — the sphere charging and firing straight out of the screen. Hand it
+to any Blender-capable agent; the deliverable drops in as
+`extension/hollow-shot.webm` and the extension picks it up automatically,
+preferring it over the clip below.
+
 ## The clip
 
 `extension/gojo-channel-key.mp4` is the channel-beat clip: the source video

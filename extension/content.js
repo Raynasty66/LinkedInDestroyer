@@ -32,6 +32,7 @@
     .lie-fx { position:absolute; inset:0; pointer-events:none; z-index:60; overflow:hidden;
       background:rgba(8,4,16,.82); animation:lieDim 1.5s ease forwards; }
     .lie-fx.hasvideo { animation-duration:3s; }
+    .lie-fx.hasshot { animation-duration:2.9s; }
     @keyframes lieDim { 0%{opacity:0} 12%{opacity:1} 82%{opacity:1}
                         100%{opacity:0} }
     .lie-orb { position:absolute; top:50%; left:50%; width:30px; height:30px;
@@ -73,8 +74,22 @@
     .lie-fx.hasvideo .lie-orb { display:none; }
     .lie-fx.hasvideo .lie-flash { animation-delay:2.06s; }
     .lie-fx.hasvideo .lie-ball  { animation-delay:2.16s; }
+
+    /* Blender-rendered shot (see BLENDER_BRIEF.md): the footage IS the whole
+       sequence -- charge, fire at the camera, whiteout -- so it covers the
+       full post and the CSS orbs/ball/flash all stand down. A .webm with an
+       alpha channel composites directly; the .mp4 fallback is keyed by
+       screen blend against the dim backdrop. */
+    .lie-fx.hasshot .lie-chan { left:0; top:0; width:100%; height:100%;
+      margin:0; object-fit:cover;
+      animation:lieChanShot 2.8s linear forwards; }
+    .lie-fx.hasshot .lie-chan.alpha { mix-blend-mode:normal; }
+    @keyframes lieChanShot { 0%{opacity:0;transform:none}
+      5%{opacity:1} 93%{opacity:1} 100%{opacity:0;transform:none} }
+    .lie-fx.hasshot .lie-orb, .lie-fx.hasshot .lie-ball,
+    .lie-fx.hasshot .lie-flash { display:none; }
     .lie-hole { position:absolute; left:50%; top:50%; pointer-events:none;
-      z-index:55; background:url("${HOLE_URI}") center/contain no-repeat;
+      z-index:55; background:url("${HOLE_URI}") center/100% 100% no-repeat;
       animation:lieHole .28s cubic-bezier(.2,.8,.3,1.25) forwards; }
     @keyframes lieHole {
       0%{opacity:0;transform:translate(-50%,-50%) scale(.25) rotate(-18deg)}
@@ -84,18 +99,28 @@
   `;
   document.head.appendChild(style);
 
-  // The Gojo clip ships inside the extension; hand it to the page as a
+  // Effect footage ships inside the extension; hand it to the page as a
   // blob: URL (LinkedIn's CSP allows blob video -- its own player uses it).
-  // Missing file or refused play -> the CSS orbs run instead.
+  // Preference order: the Blender shot with alpha, the Blender shot on
+  // black, the legacy Gojo channel clip. Nothing present -> CSS orbs.
+  const CLIPS = [
+    { file: "hollow-shot.webm", kind: "shot", alpha: true },
+    { file: "hollow-shot.mp4", kind: "shot", alpha: false },
+    { file: "gojo-channel-key.mp4", kind: "legacy", alpha: false },
+  ];
   let clipUrl = null;
-  (function loadClip(attempt) {
-    fetch(chrome.runtime.getURL("gojo-channel-key.mp4"))
+  let clip = null;
+  (function loadClip(i, retried) {
+    if (i >= CLIPS.length) {
+      // Whole chain missing -- transient? One more pass, then orbs forever.
+      if (!retried) setTimeout(() => loadClip(0, true), 2000);
+      return;
+    }
+    fetch(chrome.runtime.getURL(CLIPS[i].file))
       .then((r) => (r.ok ? r.blob() : Promise.reject()))
-      .then((b) => { clipUrl = URL.createObjectURL(b); })
-      .catch(() => {
-        if (attempt < 3) setTimeout(() => loadClip(attempt + 1), 1500);
-      });
-  })(0);
+      .then((b) => { clipUrl = URL.createObjectURL(b); clip = CLIPS[i]; })
+      .catch(() => loadClip(i + 1, retried)); // a 404 is definitive; move on
+  })(0, false);
 
   const verdicts = new Map();
   const asked = new Set();
@@ -123,10 +148,11 @@
     card.style.position = "relative";
     const h = document.createElement("div");
     h.className = "lie-hole";
-    // Big on purpose: the hole should blot out the post, not decorate it.
-    const size = Math.min(card.offsetWidth * 0.95,
-                          Math.max(340, card.offsetHeight * 1.2));
-    h.style.width = h.style.height = size + "px";
+    // The hole stretches to the post's own shape, oversized so its black
+    // core (~55% of the artwork) blots out the WHOLE post -- tall image
+    // posts included -- with the cracks spilling past the edges.
+    h.style.width = card.offsetWidth * 1.75 + "px";
+    h.style.height = card.offsetHeight * 1.75 + "px";
     const n = document.createElement("div");
     n.className = "lie-note";
     n.innerHTML = "hollow purple &mdash; <span></span> &middot; <a>undo</a>";
@@ -153,9 +179,9 @@
       '<div class="lie-orb b"></div><div class="lie-orb r"></div>' +
       '<div class="lie-flash"></div><div class="lie-ball"></div>';
     if (clipUrl) {
-      fx.classList.add("hasvideo");
+      fx.classList.add(clip.kind === "shot" ? "hasshot" : "hasvideo");
       const vid = document.createElement("video");
-      vid.className = "lie-chan";
+      vid.className = "lie-chan" + (clip.alpha ? " alpha" : "");
       vid.muted = true;
       vid.playsInline = true;
       vid.src = clipUrl;
@@ -163,9 +189,11 @@
       vid.play().catch(() => {});
     }
     card.appendChild(fx);
-    const holeAt = clipUrl ? 2510 : 950;
+    // Blender shot: hole lands on the whiteout at ~2.2s (BLENDER_BRIEF.md).
+    const holeAt = !clipUrl ? 950 : clip.kind === "shot" ? 2200 : 2510;
+    const doneAt = !clipUrl ? 1550 : clip.kind === "shot" ? 2900 : 3150;
     setTimeout(() => hole(card, key, v), holeAt);
-    setTimeout(() => fx.remove(), clipUrl ? 3150 : 1550);
+    setTimeout(() => fx.remove(), doneAt);
   }
 
   function scan() {
