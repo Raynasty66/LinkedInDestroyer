@@ -243,6 +243,7 @@
   function nuke(card, key, v) {
     if (undone.has(key)) return;
     if (card.querySelector(":scope > .lie-hole")) return;
+    if (card.querySelector(":scope > .lie-fx")) return;      // mid-animation
     if (animated.has(key)) { hole(card, key, v); return; }   // recycled node
     if (!inView(card)) return;   // fire only once it is actually on screen
     animated.add(key);
