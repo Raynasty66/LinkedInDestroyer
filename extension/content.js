@@ -96,6 +96,39 @@
       100%{opacity:1;transform:translate(-50%,-50%) scale(1) rotate(0)} }
     .lie-note { font-size:12px; color:#888; padding:4px 16px 8px; }
     .lie-note a { color:#888; text-decoration:underline; cursor:pointer; }
+
+    /* The conjuring, on the page itself: blue gathers from the left edge,
+       red from the right, and they merge into one purple hue over all of
+       LinkedIn -- then everything clears as the orb flies. */
+    .lie-charge { position:fixed; inset:0; pointer-events:none;
+      z-index:2147482000; }
+    .lie-charge > div { position:absolute; inset:0; opacity:0;
+      animation-duration:var(--lieDur, 2.2s);
+      animation-fill-mode:forwards; animation-timing-function:ease; }
+    .lie-charge .b { background:
+      radial-gradient(115% 95% at -12% 50%, rgba(56,189,248,.6),
+                      rgba(56,189,248,0) 58%);
+      transform-origin:left center; animation-name:lieChargeSide; }
+    .lie-charge .r { background:
+      radial-gradient(115% 95% at 112% 50%, rgba(255,45,61,.55),
+                      rgba(255,45,61,0) 58%);
+      transform-origin:right center; animation-name:lieChargeSide; }
+    @keyframes lieChargeSide {
+      0%   { opacity:0; transform:scaleX(.55); }
+      22%  { opacity:1; }
+      58%  { opacity:1; transform:scaleX(1.35); }
+      78%  { opacity:0; transform:scaleX(1.6); }
+      100% { opacity:0; } }
+    .lie-charge .p { background:
+      radial-gradient(80% 80% at 50% 50%, rgba(168,85,247,.5),
+                      rgba(124,58,237,.28) 60%, rgba(124,58,237,.12) 100%);
+      animation-name:lieChargeMerge; }
+    @keyframes lieChargeMerge {
+      0%   { opacity:0; }
+      45%  { opacity:0; }
+      70%  { opacity:1; }
+      88%  { opacity:.9; }
+      100% { opacity:0; } }
   `;
   document.head.appendChild(style);
 
@@ -121,6 +154,34 @@
       .then((b) => { clipUrl = URL.createObjectURL(b); clip = CLIPS[i]; })
       .catch(() => loadClip(i + 1, retried)); // a 404 is definitive; move on
   })(0, false);
+
+  // Gojo conjuring Hollow Purple, if a sound file is bundled. Chrome may
+  // decline autoplay until the user has interacted with the page; a muted
+  // rejection is fine.
+  let soundUrl = null;
+  (function loadSound(i) {
+    const files = ["hollow-sound.mp3", "hollow-sound.ogg"];
+    if (i >= files.length) return;
+    fetch(chrome.runtime.getURL(files[i]))
+      .then((r) => (r.ok ? r.blob() : Promise.reject()))
+      .then((b) => { soundUrl = URL.createObjectURL(b); })
+      .catch(() => loadSound(i + 1));
+  })(0);
+
+  function conjure(ms) {
+    if (document.querySelector(".lie-charge")) return;   // one at a time
+    const c = document.createElement("div");
+    c.className = "lie-charge";
+    c.style.setProperty("--lieDur", ms + "ms");
+    c.innerHTML = '<div class="b"></div><div class="r"></div><div class="p"></div>';
+    document.body.appendChild(c);
+    setTimeout(() => c.remove(), ms + 200);
+    if (soundUrl) {
+      const a = new Audio(soundUrl);
+      a.volume = 0.7;
+      a.play().catch(() => {});
+    }
+  }
 
   const verdicts = new Map();
   const asked = new Set();
@@ -189,9 +250,10 @@
       vid.play().catch(() => {});
     }
     card.appendChild(fx);
-    // Blender shot: hole lands on the whiteout at ~2.2s (BLENDER_BRIEF.md).
+    // Blender shot: hole lands on the detonation at ~2.2s (BLENDER_BRIEF.md).
     const holeAt = !clipUrl ? 950 : clip.kind === "shot" ? 2200 : 2510;
     const doneAt = !clipUrl ? 1550 : clip.kind === "shot" ? 2900 : 3150;
+    conjure(holeAt);   // page-wide blue+red merging to purple, ends on impact
     setTimeout(() => hole(card, key, v), holeAt);
     setTimeout(() => fx.remove(), doneAt);
   }
