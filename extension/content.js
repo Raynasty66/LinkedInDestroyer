@@ -88,31 +88,17 @@
     @keyframes lieBoom { 0%{opacity:1;transform:scale(.3)}
       55%{opacity:1;transform:scale(3.4)} 100%{opacity:0;transform:scale(5)} }
     /* The crash blows the POST ITSELF apart: the card is cloned into
-       pie-wedge pieces (clip-path) that pixel-perfectly reassemble it for
-       one frame, then fling outward and tumble away, uncovering the hole.
-       The real post is untouched underneath -- undo still restores it. */
+       randomized fracture pieces (clip-path) that pixel-perfectly
+       reassemble it for one frame, then EXPLODE. Motion is a real physics
+       loop in shatter() -- blast impulse out and up, gravity bending every
+       arc -- so pieces rain out of the tab. The real post is untouched
+       underneath. */
     .lie-burst { position:absolute; inset:0; z-index:57; pointer-events:none; }
     .lie-piece { position:absolute; inset:0; background:#fff; overflow:hidden;
-      /* drop-shadow hugs the clip-path outline, so each wedge reads as a
-         physical chunk with depth even over LinkedIn's white page */
+      will-change:transform;
+      /* drop-shadow hugs the clip-path outline, so each chunk reads as a
+         physical piece with depth even over LinkedIn's white page */
       filter:drop-shadow(0 7px 16px rgba(0,0,0,.4)); }
-    /* Two fates for the pieces: the ones on top blast OUTWARD from the
-       impact; the ones underneath break off and FALL -- a slight kick,
-       then gravity takes them, rolling as they drop down the feed. */
-    .lie-piece.out { animation:lieBurstOut cubic-bezier(.1,.6,.35,1) forwards; }
-    @keyframes lieBurstOut {
-      0%{opacity:1; transform:translate(0,0) rotate(0)}
-      92%{opacity:1}
-      100%{opacity:0;
-        transform:translate(var(--dx), var(--dy)) rotate(var(--rot))} }
-    .lie-piece.fall { animation:lieBurstFall cubic-bezier(.5,.06,.85,.4) forwards; }
-    @keyframes lieBurstFall {
-      0%{opacity:1; transform:translate(0,0) rotate(0)}
-      14%{transform:translate(calc(var(--dx) * .3), 12px)
-        rotate(calc(var(--rot) * .25))}
-      92%{opacity:1}
-      100%{opacity:0;
-        transform:translate(var(--dx), var(--dy)) rotate(var(--rot))} }
 
     /* The destruction rumbles on after impact: chunks of the post tumble
        out of the hole and violet embers spit outward, riding the tail of
@@ -320,63 +306,87 @@
     ).forEach((e) => e.remove());
     src.removeAttribute("data-lie-verdict");
 
-    // Randomized fracture: spokes fan out from a jittered impact point and
-    // most sectors crack AGAIN partway along, so every shatter is its own
-    // web of lines. Small inner chunks and low pieces roll down and fall
-    // past the bottom of the tab; the rest are hurled clean out of it.
+    // Randomized fracture: 6-8 spokes fan out from a jittered impact
+    // point, every polygon vertex sits at its own random radius, and most
+    // sectors crack again partway along -- no two shatters share a single
+    // line. Then real physics: each piece gets a blast impulse (outward
+    // and up) and gravity bends its arc until it leaves the tab.
     const cx = 50 + Math.random() * 24 - 12;
     const cy = 50 + Math.random() * 24 - 12;
-    const N = 7;
-    const jit = Array.from({ length: N + 1 },
-      () => Math.random() * 0.55 - 0.275);
-    jit[N] = jit[0];  // the spokes must tile the full circle exactly
-    const pt = (a, rad) =>
-      cx + Math.cos(a) * rad + "% " + (cy + Math.sin(a) * rad) + "%";
-    const fallDepth = innerHeight - view.top + 240;
+    const N = 6 + Math.floor(Math.random() * 3);
+    const spokes = [];
     for (let i = 0; i < N; i++) {
-      const a0 = ((i + jit[i]) / N) * 2 * Math.PI;
-      const a1 = ((i + 1 + jit[i + 1]) / N) * 2 * Math.PI;
-      const am = (a0 + a1) / 2;
-      const rf = 28 + Math.random() * 26;  // where the sector cracks again
-      const polys = Math.random() < 0.7
-        ? [`polygon(${cx}% ${cy}%, ${pt(a0, rf)}, ${pt(am, rf * 1.25)}, ` +
-             `${pt(a1, rf)})`,
-           `polygon(${pt(a0, rf)}, ${pt(am, rf * 1.25)}, ${pt(a1, rf)}, ` +
-             `${pt(a1, 170)}, ${pt(am, 185)}, ${pt(a0, 170)})`]
-        : [`polygon(${cx}% ${cy}%, ${pt(a0, 170)}, ${pt(am, 185)}, ` +
-             `${pt(a1, 170)})`];
-      polys.forEach((poly, k) => {
-        const p = document.createElement("div");
-        p.style.clipPath = poly;
-        const c = src.cloneNode(true);
-        c.style.cssText =
-          `width:${w}px;height:${h}px;margin:0;pointer-events:none;`;
-        p.appendChild(c);
-        const inner = polys.length === 2 && k === 0;
-        if (inner || Math.sin(am) > 0.35) {
-          p.className = "lie-piece fall";
-          p.style.setProperty(
-            "--dx", Math.cos(am) * (40 + Math.random() * 120) + "px");
-          p.style.setProperty(
-            "--dy", fallDepth + Math.random() * 260 + "px");
-          p.style.setProperty(
-            "--rot", (Math.random() < 0.5 ? -1 : 1) *
-              (170 + Math.random() * 280) + "deg");
-          p.style.animationDuration = 1.7 + Math.random() * 0.9 + "s";
-        } else {
-          p.className = "lie-piece out";
-          const reach =
-            Math.max(innerWidth, innerHeight) * (0.85 + Math.random() * 0.4);
-          p.style.setProperty("--dx", Math.cos(am) * reach + "px");
-          p.style.setProperty("--dy", Math.sin(am) * reach + "px");
-          p.style.setProperty("--rot", Math.random() * 220 - 110 + "deg");
-          p.style.animationDuration = 1 + Math.random() * 0.5 + "s";
-        }
-        wrap.appendChild(p);
+      spokes.push({
+        a: ((i + Math.random() * 0.6 - 0.3) / N) * 2 * Math.PI,
+        rIn: 24 + Math.random() * 32,     // vertex radii are per-spoke
+        rOut: 150 + Math.random() * 55,
       });
     }
+    spokes.push(spokes[0]);  // close the fan
+    const pt = (a, rad) =>
+      cx + Math.cos(a) * rad + "% " + (cy + Math.sin(a) * rad) + "%";
+    const parts = [];
+    const piece = (poly, am, slow) => {
+      const p = document.createElement("div");
+      p.className = "lie-piece";
+      p.style.clipPath = poly;
+      const c = src.cloneNode(true);
+      c.style.cssText =
+        `width:${w}px;height:${h}px;margin:0;pointer-events:none;`;
+      p.appendChild(c);
+      wrap.appendChild(p);
+      const speed = (slow ? 260 : 520) + Math.random() * (slow ? 380 : 780);
+      parts.push({
+        el: p, x: 0, y: 0, rot: 0,
+        vx: Math.cos(am) * speed + Math.random() * 160 - 80,
+        vy: Math.sin(am) * speed - 180 - Math.random() * 420,  // blast lifts
+        w: (Math.random() < 0.5 ? -1 : 1) * (100 + Math.random() * 380),
+      });
+    };
+    for (let i = 0; i < N; i++) {
+      const s0 = spokes[i];
+      const s1 = spokes[i + 1];
+      const am = (s0.a + (i + 1 === N ? s0.a + (2 * Math.PI) / N : s1.a)) / 2;
+      const rm = (s0.rIn + s1.rIn) / 2 * (0.85 + Math.random() * 0.6);
+      if (Math.random() < 0.75) {
+        piece(`polygon(${cx}% ${cy}%, ${pt(s0.a, s0.rIn)}, ` +
+          `${pt(am, rm)}, ${pt(s1.a, s1.rIn)})`, am, true);
+        piece(`polygon(${pt(s0.a, s0.rIn)}, ${pt(am, rm)}, ` +
+          `${pt(s1.a, s1.rIn)}, ${pt(s1.a, s1.rOut)}, ` +
+          `${pt(am, 165 + Math.random() * 45)}, ${pt(s0.a, s0.rOut)})`, am);
+      } else {
+        piece(`polygon(${cx}% ${cy}%, ${pt(s0.a, s0.rOut)}, ` +
+          `${pt(am, 165 + Math.random() * 45)}, ${pt(s1.a, s1.rOut)})`, am);
+      }
+    }
     card.appendChild(wrap);
-    setTimeout(() => wrap.remove(), 3200);
+
+    const G = 2600;                   // px/s^2 -- gravity does the ending
+    const deadline = performance.now() + 3200;
+    let last = performance.now();
+    (function step(now) {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      let alive = 0;
+      for (const q of parts) {
+        if (!q.el) continue;
+        q.vy += G * dt;
+        q.x += q.vx * dt;
+        q.y += q.vy * dt;
+        q.rot += q.w * dt;
+        if (view.top + q.y > innerHeight + 260 ||
+            Math.abs(q.x) > innerWidth + 300) {
+          q.el.remove();          // fully out of the tab -- done with it
+          q.el = null;
+          continue;
+        }
+        q.el.style.transform =
+          `translate(${q.x}px,${q.y}px) rotate(${q.rot}deg)`;
+        alive++;
+      }
+      if (alive && now < deadline) requestAnimationFrame(step);
+      else wrap.remove();
+    })(last);
   }
 
   function debris(card) {
