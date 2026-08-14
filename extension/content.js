@@ -106,30 +106,37 @@
     .lie-charge > div { position:absolute; inset:0; opacity:0;
       animation-duration:var(--lieDur, 2.2s);
       animation-fill-mode:forwards; animation-timing-function:ease; }
+    /* Blue owns the whole left half of the tab, red the whole right, both
+       reaching past center so they visibly meet... */
     .lie-charge .b { background:
-      radial-gradient(115% 95% at -12% 50%, rgba(56,189,248,.6),
-                      rgba(56,189,248,0) 58%);
+      radial-gradient(150% 140% at -20% 50%, rgba(56,189,248,.75),
+                      rgba(56,189,248,.35) 55%, rgba(56,189,248,0) 78%);
       transform-origin:left center; animation-name:lieChargeSide; }
     .lie-charge .r { background:
-      radial-gradient(115% 95% at 112% 50%, rgba(255,45,61,.55),
-                      rgba(255,45,61,0) 58%);
+      radial-gradient(150% 140% at 120% 50%, rgba(255,45,61,.7),
+                      rgba(255,45,61,.32) 55%, rgba(255,45,61,0) 78%);
       transform-origin:right center; animation-name:lieChargeSide; }
     @keyframes lieChargeSide {
-      0%   { opacity:0; transform:scaleX(.55); }
+      0%   { opacity:0; transform:scaleX(.6); }
       15%  { opacity:1; }
-      42%  { opacity:1; transform:scaleX(1.35); }
-      60%  { opacity:0; transform:scaleX(1.6); }
+      42%  { opacity:1; transform:scaleX(1.25); }
+      60%  { opacity:0; transform:scaleX(1.45); }
       100% { opacity:0; } }
-    .lie-charge .p { background:
-      radial-gradient(80% 80% at 50% 50%, rgba(168,85,247,.5),
-                      rgba(124,58,237,.28) 60%, rgba(124,58,237,.12) 100%);
-      animation-name:lieChargeMerge; }
-    @keyframes lieChargeMerge {
-      0%   { opacity:0; }
-      32%  { opacity:0; }
-      52%  { opacity:1; }
-      90%  { opacity:.85; }
-      100% { opacity:0; } }
+    /* ...then the purple closes IN from every edge -- peripheral vision
+       first, center last -- like it is wrapping around from behind you.
+       An oversized vignette scaling down does the enveloping. */
+    .lie-charge .p { left:-25%; top:-25%; right:-25%; bottom:-25%;
+      inset:auto; width:150%; height:150%; background:
+      radial-gradient(50% 50% at 50% 50%, rgba(168,85,247,0) 26%,
+                      rgba(168,85,247,.45) 55%, rgba(124,58,237,.8) 82%,
+                      rgba(88,28,135,.95) 100%);
+      animation-name:lieChargeWrap; }
+    @keyframes lieChargeWrap {
+      0%   { opacity:0;  transform:scale(2.1); }
+      30%  { opacity:0;  transform:scale(2.1); }
+      55%  { opacity:1;  transform:scale(1.35); }
+      92%  { opacity:.95; transform:scale(1); }
+      100% { opacity:0;  transform:scale(.98); } }
   `;
   document.head.appendChild(style);
 
