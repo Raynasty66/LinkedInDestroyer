@@ -37,6 +37,18 @@ Or from the terminal:
 uv run lie score "Thrilled to announce our AI-powered synergy platform! DM me for the deck."
 ```
 
+Or on the live feed itself — no extension, no OCR; the post text is already
+in the page DOM:
+
+```bash
+uv run lie watch      # opens LinkedIn (sign in once); scroll normally,
+                      # slop gets hollow-purpled in place as it renders
+```
+
+Each nuked post collapses into a tombstone naming the axis that fired, with a
+"show anyway" link. Verdicts are cached per post for the session, so
+LinkedIn's feed virtualization can't resurrect nuked slop by re-rendering it.
+
 The first run downloads the sentence encoder (~90 MB, one time). After that
 everything runs offline — the trained model is in the repo (`models/slop.joblib`,
 11 KB) and nothing you paste ever leaves your machine.

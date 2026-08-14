@@ -205,6 +205,23 @@ def paste(
 
 
 @app.command()
+def watch(
+    model_path: Path = typer.Option(MODEL_PATH),
+    poll: float = typer.Option(1.2, help="Seconds between feed scans."),
+):
+    """Open LinkedIn and hollow-purple slop live while you scroll.
+
+    Uses the same saved browser session as `lie feed`. No OCR, no extension:
+    post text is read from the page DOM and the effect is injected in place.
+    """
+    from .watch import watch as run_watch
+
+    if not model_path.exists():
+        raise typer.Exit(f"No model at {model_path}. Run `lie train` first.")
+    run_watch(model_path, poll=poll)
+
+
+@app.command()
 def inspect(
     model_path: Path = typer.Option(MODEL_PATH),
 ):

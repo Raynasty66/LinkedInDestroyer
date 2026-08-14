@@ -54,10 +54,14 @@ PAGE = """<!doctype html>
     margin-bottom:5px; }
   .row .name { color:var(--dim); }
   .row .val { font-variant-numeric:tabular-nums; }
-  .track { height:7px; background:#241e38; border-radius:4px; overflow:hidden; }
-  .fill { height:100%; border-radius:4px; background:#4b4266; transition:width .3s; }
+  .track { height:7px; background:#241e38; border-radius:4px;
+    position:relative; }
+  .fill { height:100%; border-radius:4px; background:#514c63; transition:width .3s; }
   .fill.hit { background:var(--purple); }
   .fill.good { background:var(--good); }
+  /* Where this axis starts firing. Right of the tick = nuked. */
+  .tick { position:absolute; top:-3px; bottom:-3px; width:2px;
+    background:#7d7395; border-radius:1px; }
   .group { font-size:11px; letter-spacing:.09em; text-transform:uppercase;
     color:var(--dim); margin:20px 0 10px; }
   .hint { color:var(--dim); font-size:13px; margin-top:22px;
@@ -213,11 +217,16 @@ let hasVideo = false;
    re-run can't disintegrate the new card with the old verdict's timers. */
 let runToken = 0;
 
-function bar(k, v, flagged, good){
+function bar(k, v, flagged, good, threshold){
+  const tick = (threshold != null && threshold <= 1)
+    ? '<div class="tick" style="left:'+(threshold*100)+'%" title="fires at '+
+      threshold.toFixed(2)+'"></div>'
+    : '';
   return '<div class="row"><div class="top"><span class="name">'+NAMES[k]+
          '</span><span class="val">'+v.toFixed(2)+'</span></div>'+
          '<div class="track"><div class="fill'+(flagged?' hit':'')+
-         (good?' good':'')+'" style="width:'+(v*100)+'%"></div></div></div>';
+         (good?' good':'')+'" style="width:'+(v*100)+'%"></div>'+tick+
+         '</div></div>';
 }
 
 function resetShred(){
@@ -285,7 +294,11 @@ async function go(){
     const entries = Object.entries(d.scores);
     const keep = entries.filter(([k]) => KEEP.includes(k));
     const nuke = entries.filter(([k]) => !KEEP.includes(k));
-    const worst = nuke.sort((a,b) => b[1]-a[1])[0];
+    // The tombstone names the axis that actually FIRED (crossed its own
+    // threshold), not merely the highest number -- a 0.85 that fires at 0.93
+    // must never outrank a 0.78 that fired at 0.71.
+    const fired = nuke.filter(([k]) => d.flagged[k]).sort((a,b) => b[1]-a[1]);
+    const worst = fired.length ? fired[0] : nuke.sort((a,b) => b[1]-a[1])[0];
     const best  = keep.sort((a,b) => b[1]-a[1])[0];
 
     let h;
@@ -306,12 +319,15 @@ async function go(){
          '<a onclick="showAnyway()">show anyway</a></div>';
 
     h += '<div class="group">Worth keeping</div>';
-    for(const [k,v] of keep) h += bar(k, v, false, true);
+    for(const [k,v] of keep) h += bar(k, v, false, true, null);
     h += '<div class="group">Slop</div>';
-    for(const [k,v] of nuke) h += bar(k, v, d.flagged[k], false);
-    h += '<p class="hint">Green bars are reasons to keep a post; purple bars '+
-         'crossed a nuke threshold. Scores are independent &mdash; a post can '+
-         'be a real milestone <em>and</em> engagement bait at the same time.</p>';
+    for(const [k,v] of nuke)
+      h += bar(k, v, d.flagged[k], false, (d.thresholds || {})[k]);
+    h += '<p class="hint">Green bars are reasons to keep a post. Each slop bar '+
+         'has a tick at its firing point &mdash; a bar turns purple and nukes '+
+         'the post only when it passes its own tick, so a 0.78 can fire while '+
+         'a 0.85 on a stricter axis does not. Scores are independent &mdash; '+
+         'a post can be a real milestone <em>and</em> engagement bait at once.</p>';
     out.innerHTML = h;
 
     /* The post text goes in via textContent, never innerHTML. */
@@ -375,6 +391,7 @@ def serve(model_path: Path, port: int = 8000, open_browser: bool = True) -> None
                     "is_slop": verdict.is_slop,
                     "scores": verdict.scores,
                     "flagged": verdict.flagged,
+                    "thresholds": clf.model.thresholds,
                 }
 
             body = json.dumps(payload).encode("utf-8")
