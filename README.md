@@ -45,9 +45,12 @@ uv run lie watch      # opens LinkedIn (sign in once); scroll normally,
                       # slop gets hollow-purpled in place as it renders
 ```
 
-Each nuked post collapses into a tombstone naming the axis that fired, with a
-"show anyway" link. Verdicts are cached per post for the session, so
-LinkedIn's feed virtualization can't resurrect nuked slop by re-rendering it.
+Each slop post is pierced the moment it scrolls into view — orbs converge,
+the beam fires, and a hole is blown straight through the middle of the post.
+It stays in the feed, holed, with a one-line note naming the axis that fired
+and an undo link. Verdicts are cached per post for the session, so LinkedIn's
+feed virtualization gives recycled posts their holes back without replaying
+the animation.
 
 The first run downloads the sentence encoder (~90 MB, one time). After that
 everything runs offline — the trained model is in the repo (`models/slop.joblib`,

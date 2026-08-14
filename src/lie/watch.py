@@ -3,14 +3,17 @@
 No OCR and no extension: the post text is already in the page DOM, and the
 same saved browser session the collector uses can inject the effect straight
 into linkedin.com. You scroll normally in the window this opens; a loop reads
-each post as it renders, scores it with the local model, and slop gets the
-orbs-collide-beam-shred treatment in place, collapsing into a tombstone with
-a "show anyway" escape hatch.
+each post as it renders and scores it with the local model.
 
-LinkedIn virtualizes the feed (posts are re-rendered as you scroll), so
-verdicts are cached per text key inside the page: a recycled post snaps back
-to its tombstone instantly instead of re-animating, and "show anyway" is
-remembered for the session.
+A slop post is nuked the moment it is actually on screen -- each post fires
+independently as it scrolls into view, not in batches. The blast does not
+collapse or remove the post: the orbs converge, the beam fires, and a hole is
+blown straight through the middle of it, cracks and all. The post stays in
+the feed, pierced, with a one-line note and an undo link.
+
+LinkedIn virtualizes the feed (posts re-render as you scroll), so verdicts
+are cached per text key inside the page: a recycled post gets its hole back
+instantly instead of re-animating, and undo is remembered for the session.
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ import time
 from pathlib import Path
 
 from .collect import PROFILE_DIR, POST_SELECTORS, TEXT_SELECTORS
+from .fx import HOLE_URI
 from .schema import KEEP_KEYS
 
 PRETTY = {
@@ -30,17 +34,22 @@ PRETTY = {
     "fabricated_story": "fabricated story",
 }
 
-# One idempotent bootstrap: styles, the SVG shred filter, and the in-page
-# registry. Everything lives under window.__lie / .lie-* classnames to stay
-# out of LinkedIn's way.
+# One idempotent bootstrap: the animation styles and the in-page registry.
+# Everything lives under window.__lie / .lie-* classnames to stay out of
+# LinkedIn's way. Styling is deliberately minimal -- the only fancy thing on
+# the page should be the Hollow Purple itself.
 BOOTSTRAP_JS = r"""
-(sels) => {
+(args) => {
   if (window.__lie) return true;
-  const [textSels, cardSels] = sels;
+  const [textSels, cardSels, holeUri] = args;
 
   const style = document.createElement('style');
   style.textContent = `
-    .lie-fx { position:absolute; inset:0; pointer-events:none; z-index:60; }
+    /* The animation: dim the post, converge, collide, lance through. */
+    .lie-fx { position:absolute; inset:0; pointer-events:none; z-index:60;
+      background:rgba(8,4,16,.82); animation:lieDim 1.35s ease forwards; }
+    @keyframes lieDim { 0%{opacity:0} 12%{opacity:1} 82%{opacity:1}
+                        100%{opacity:0} }
     .lie-orb { position:absolute; top:50%; left:50%; width:30px; height:30px;
       margin:-15px 0 0 -15px; border-radius:50%; opacity:0; }
     .lie-orb.b { background:radial-gradient(circle at 35% 35%,#fff,#38bdf8 42%,#0b4a7a 100%);
@@ -71,45 +80,27 @@ BOOTSTRAP_JS = r"""
       18%{opacity:1;transform:translateX(-50%) scaleY(1)}
       55%{opacity:1;width:130%;left:50%;transform:translateX(-50%) scaleY(1)}
       100%{opacity:0;width:170%;left:105%;transform:translateX(-50%) scaleY(.6)} }
-    .lie-dissolving { filter:url(#lieShred);
-      animation:lieFall .72s ease-in forwards; }
-    @keyframes lieFall { 0%{opacity:1;transform:translateX(0)}
-      55%{opacity:.5;transform:translateX(9px)}
-      100%{opacity:0;transform:translateX(42px) scaleY(.93)} }
-    .lie-hidden > *:not(.lie-stone) { display:none !important; }
-    .lie-stone { display:flex; align-items:center; gap:10px;
-      padding:11px 15px; margin:6px 0; border:1px solid #3b2d55;
-      border-radius:10px; background:#170f24; color:#9a92b0;
-      font:13.5px/1.5 ui-sans-serif,system-ui,sans-serif; }
-    .lie-stone b { color:#c9a6ff; font-weight:600; }
-    .lie-stone .lie-dot { width:7px; height:7px; border-radius:50%;
-      background:#a855f7; box-shadow:0 0 9px 2px rgba(168,85,247,.85);
-      flex:none; }
-    .lie-stone .lie-score { margin-left:auto; color:#7d7395;
-      font-size:12.5px; font-variant-numeric:tabular-nums; }
-    .lie-stone a { color:#9a92b0; text-decoration:underline; cursor:pointer;
-      font-size:12.5px; margin-left:10px; }
-    .lie-stone a:hover { color:#e8e4f0; }
+
+    /* The aftermath: a hole punched straight through the post. */
+    .lie-hole { position:absolute; left:50%; top:50%; pointer-events:none;
+      z-index:55; background:url("${holeUri}") center/contain no-repeat;
+      animation:lieHole .28s cubic-bezier(.2,.8,.3,1.25) forwards; }
+    @keyframes lieHole {
+      0%{opacity:0;transform:translate(-50%,-50%) scale(.25) rotate(-18deg)}
+      100%{opacity:1;transform:translate(-50%,-50%) scale(1) rotate(0)} }
+
+    /* Plain note, nothing fancy. */
+    .lie-note { font-size:12px; color:#888; padding:4px 16px 8px; }
+    .lie-note a { color:#888; text-decoration:underline; cursor:pointer; }
   `;
   document.head.appendChild(style);
-
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('width', '0'); svg.setAttribute('height', '0');
-  svg.style.position = 'absolute';
-  svg.innerHTML = `<filter id="lieShred" x="-25%" y="-25%" width="150%" height="150%">
-    <feTurbulence type="fractalNoise" baseFrequency="0.014 0.045"
-                  numOctaves="3" seed="7" result="noise"/>
-    <feDisplacementMap in="SourceGraphic" in2="noise" scale="80"
-                       xChannelSelector="R" yChannelSelector="G"/>
-  </filter>`;
-  document.body.appendChild(svg);
 
   const L = {
     textSels, cardSels,
     verdicts: new Map(),   // key -> {slop, label, score}
     asked: new Set(),      // keys already sent for scoring
     animated: new Set(),   // keys that already played the full animation
-    shown: new Set(),      // keys the user resurrected via "show anyway"
+    undone: new Set(),     // keys the user restored via undo
     nuked: 0,
 
     cardOf(n) {
@@ -122,29 +113,40 @@ BOOTSTRAP_JS = r"""
       return null;
     },
 
-    stone(card, key, v) {
-      if (card.querySelector(':scope > .lie-stone')) return;
-      const s = document.createElement('div');
-      s.className = 'lie-stone';
-      s.innerHTML = '<span class="lie-dot"></span><span>Nuked &mdash; ' +
-        '<b></b></span><span class="lie-score"></span><a>show anyway</a>';
-      s.querySelector('b').textContent = v.label;
-      s.querySelector('.lie-score').textContent = v.score.toFixed(2);
-      s.querySelector('a').onclick = () => {
-        L.shown.add(key);
-        card.classList.remove('lie-hidden');
-        s.remove();
+    inView(el) {
+      const r = el.getBoundingClientRect();
+      return r.bottom > 0 && r.top < innerHeight && r.height > 0;
+    },
+
+    hole(card, key, v) {
+      if (card.querySelector(':scope > .lie-hole')) return;
+      card.style.position = 'relative';
+      const h = document.createElement('div');
+      h.className = 'lie-hole';
+      // Scale the hole to the post so it pierces it, not its neighbors.
+      const size = Math.min(260, Math.max(100, card.offsetHeight * 0.8));
+      h.style.width = h.style.height = size + 'px';
+      const n = document.createElement('div');
+      n.className = 'lie-note';
+      n.innerHTML = 'hollow purple &mdash; <span></span> &middot; <a>undo</a>';
+      n.querySelector('span').textContent = v.label + ' ' + v.score.toFixed(2);
+      n.querySelector('a').onclick = () => {
+        L.undone.add(key); h.remove(); n.remove();
       };
-      card.prepend(s);
-      card.classList.add('lie-hidden');
+      card.appendChild(h);
+      card.appendChild(n);
     },
 
     nuke(card, key, v) {
-      if (this.shown.has(key) || card.classList.contains('lie-hidden')) return;
-      if (this.animated.has(key)) {        // recycled node: no re-animation
-        this.stone(card, key, v);
+      if (this.undone.has(key)) return;
+      if (card.querySelector(':scope > .lie-hole')) return;
+      if (this.animated.has(key)) {     // recycled node: hole back, no replay
+        this.hole(card, key, v);
         return;
       }
+      // Fire only once the post is actually on screen; until then the
+      // verdict just waits, and the next scan tries again.
+      if (!this.inView(card)) return;
       this.animated.add(key);
       this.nuked += 1;
       card.style.position = 'relative';
@@ -153,12 +155,8 @@ BOOTSTRAP_JS = r"""
       fx.innerHTML = '<div class="lie-orb b"></div><div class="lie-orb r"></div>' +
                      '<div class="lie-flash"></div><div class="lie-beam"></div>';
       card.appendChild(fx);
-      setTimeout(() => card.classList.add('lie-dissolving'), 640);
-      setTimeout(() => {
-        card.classList.remove('lie-dissolving');
-        fx.remove();
-        this.stone(card, key, v);
-      }, 1420);
+      setTimeout(() => this.hole(card, key, v), 660);   // as the beam passes
+      setTimeout(() => fx.remove(), 1400);
     },
 
     scan() {
@@ -202,9 +200,9 @@ def watch(model_path: Path, poll: float = 1.2) -> None:
 
     print("Loading model...")
     clf = Classifier(model_path)
-    print("Ready. Opening LinkedIn -- scroll normally, slop gets nuked.\n")
+    print("Ready. Opening LinkedIn -- scroll normally, slop gets pierced.\n")
 
-    sels = [list(TEXT_SELECTORS), list(POST_SELECTORS)]
+    args = [list(TEXT_SELECTORS), list(POST_SELECTORS), HOLE_URI]
     scored = 0
 
     with sync_playwright() as pw:
@@ -221,7 +219,7 @@ def watch(model_path: Path, poll: float = 1.2) -> None:
             while True:
                 time.sleep(poll)
                 try:
-                    page.evaluate(BOOTSTRAP_JS, sels)   # idempotent; survives navigation
+                    page.evaluate(BOOTSTRAP_JS, args)   # idempotent; survives navigation
                     fresh = page.evaluate("window.__lie.scan()") or []
                 except Exception:
                     continue    # mid-navigation; try again next tick
@@ -248,7 +246,10 @@ def watch(model_path: Path, poll: float = 1.2) -> None:
                 slop = sum(1 for v in verdicts.values() if v["slop"])
                 if verdicts:
                     page.evaluate("r => window.__lie.learn(r)", verdicts)
-                    print(f"  scored {scored} posts, nuked {slop} this round"
+                    # scan again immediately so an on-screen verdict fires now,
+                    # not one poll interval later
+                    page.evaluate("window.__lie.scan()")
+                    print(f"  scored {scored} posts, pierced {slop} this round"
                           if slop else f"  scored {scored} posts")
         except KeyboardInterrupt:
             print("\nStopped.")

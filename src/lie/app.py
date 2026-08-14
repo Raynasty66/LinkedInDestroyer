@@ -4,10 +4,12 @@ Uses the standard library's http.server rather than adding a web framework —
 this is a single-user local tool, not a service, and one fewer dependency is
 worth more here than the ergonomics of a real framework.
 
-A slop verdict doesn't just print a number: the pasted post is rendered as a
-card and the Hollow Purple fires on it automatically. If the keyed Gojo clip
-exists under demo/assets/ it is served at /clip and drives the channel beat;
-otherwise the CSS orbs play, so the page works from a bare clone too.
+The page is deliberately plain — default-ish fonts, white background, grey
+bars. The one production is the Hollow Purple itself: on a slop verdict the
+pasted post dims, the orbs converge (or the Gojo clip plays, served at /clip
+when demo/assets has it), the beam lances through, and a hole is blown
+straight through the middle of the post. The post is not collapsed or hidden;
+it stays there, pierced.
 """
 
 from __future__ import annotations
@@ -17,180 +19,108 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
+from .fx import HOLE_URI
+
 CLIP_PATHS = (
     Path("demo/assets/gojo-channel-key.mp4"),
     Path("demo/assets/gojo-channel.mp4"),
 )
 
-PAGE = """<!doctype html>
+_PAGE_TEMPLATE = """<!doctype html>
 <html><head><meta charset="utf-8"><title>LinkedInDestroyer</title>
 <style>
-  :root {
-    --bg:#0f0d15; --panel:#191527; --line:#2c2542; --ink:#e8e4f0;
-    --dim:#9a92b0; --purple:#a855f7; --good:#34d399;
-  }
-  * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--ink);
-    font:15px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
-    display:flex; justify-content:center; padding:40px 20px; }
-  main { width:100%; max-width:680px; }
-  h1 { font-size:20px; margin:0 0 4px; letter-spacing:-.01em; }
-  p.sub { color:var(--dim); margin:0 0 24px; font-size:14px; }
-  textarea { width:100%; min-height:220px; padding:14px; border-radius:10px;
-    border:1px solid var(--line); background:var(--panel); color:var(--ink);
-    font:14px/1.6 ui-monospace,"Cascadia Code",Menlo,monospace; resize:vertical; }
-  textarea:focus { outline:none; border-color:var(--purple); }
-  button { margin-top:12px; padding:11px 22px; border:0; border-radius:8px;
-    background:var(--purple); color:#fff; font-size:15px; font-weight:600;
-    cursor:pointer; }
-  button:hover { background:#9333ea; }
-  button:disabled { opacity:.5; cursor:default; }
-  #out { margin-top:28px; }
-  .verdict { font-size:19px; font-weight:700; margin-bottom:18px; }
-  .nuke { color:var(--purple); }
-  .clean { color:var(--good); }
-  .row { margin-bottom:14px; }
-  .row .top { display:flex; justify-content:space-between; font-size:13px;
-    margin-bottom:5px; }
-  .row .name { color:var(--dim); }
-  .row .val { font-variant-numeric:tabular-nums; }
-  .track { height:7px; background:#241e38; border-radius:4px;
-    position:relative; }
-  .fill { height:100%; border-radius:4px; background:#514c63; transition:width .3s; }
-  .fill.hit { background:var(--purple); }
-  .fill.good { background:var(--good); }
-  /* Where this axis starts firing. Right of the tick = nuked. */
-  .tick { position:absolute; top:-3px; bottom:-3px; width:2px;
-    background:#7d7395; border-radius:1px; }
-  .group { font-size:11px; letter-spacing:.09em; text-transform:uppercase;
-    color:var(--dim); margin:20px 0 10px; }
-  .hint { color:var(--dim); font-size:13px; margin-top:22px;
-    border-top:1px solid var(--line); padding-top:14px; }
-  .err { color:#f87171; }
+  body { font-family:system-ui,sans-serif; color:#111; background:#fff;
+    max-width:680px; margin:40px auto; padding:0 16px; line-height:1.5; }
+  h1 { font-size:20px; margin:0 0 2px; }
+  p.sub { color:#777; font-size:14px; margin:0 0 20px; }
+  textarea { width:100%; min-height:200px; padding:10px; font:14px/1.6 monospace;
+    border:1px solid #999; box-sizing:border-box; }
+  button { margin-top:10px; padding:8px 18px; font-size:15px; }
+  #out { margin-top:24px; }
+  .verdict { font-size:17px; margin:0 0 14px; }
+  .err { color:#b00; }
 
-  /* ---- the pasted post, rendered as a card so there is something to nuke */
-  .stage { position:relative; margin-bottom:18px; }
-  .post { background:var(--panel); border:1px solid var(--line);
-    border-radius:12px; padding:16px 18px; position:relative; overflow:hidden; }
-  .post.kept { border-color:#1d4436; }
+  .post { border:1px solid #999; padding:14px; position:relative;
+    background:#fff; }
   .post .body { font-size:14px; white-space:pre-wrap; word-wrap:break-word;
     max-height:340px; overflow:hidden; }
-  .post.dissolving { filter:url(#shred); animation:shredfall .78s ease-in forwards; }
-  @keyframes shredfall {
-    0%   { opacity:1;  transform:translateX(0)    scaleY(1);   }
-    55%  { opacity:.55; transform:translateX(9px)  scaleY(.99); }
-    100% { opacity:0;  transform:translateX(46px) scaleY(.93); }
-  }
-  .stage.collapsing { animation:collapse .42s .62s ease-in forwards; }
-  @keyframes collapse { to { max-height:46px; margin-bottom:0; } }
+  .note { font-size:12px; color:#888; margin:6px 0 0; }
+  .note a { color:#888; cursor:pointer; text-decoration:underline; }
 
-  /* ---- effect layer ----
-     No z-index, deliberately: a z-index would make .fx a stacking context,
-     which isolates the video's mix-blend-mode and paints its black frame as
-     an opaque box. DOM order already stacks .fx above the post. */
+  .row { margin:10px 0; font-size:13px; }
+  .row .top { display:flex; justify-content:space-between; margin-bottom:3px; }
+  .track { height:8px; background:#eee; position:relative; }
+  .fill { height:100%; background:#bbb; }
+  .fill.hit { background:#333; }
+  .tick { position:absolute; top:-3px; bottom:-3px; width:2px; background:#666; }
+  .group { font-size:11px; letter-spacing:.08em; text-transform:uppercase;
+    color:#999; margin:18px 0 6px; }
+  .hint { color:#888; font-size:12.5px; margin-top:20px; border-top:1px solid #ddd;
+    padding-top:12px; }
+
+  /* ---- the Hollow Purple (the one non-basic thing on this page) ---- */
   .fx { position:absolute; inset:0; pointer-events:none; overflow:visible;
-    display:none; }
-  .fx.on { display:block; }
-  .orb { position:absolute; top:50%; left:50%; width:34px; height:34px;
-    margin:-17px 0 0 -17px; border-radius:50%; opacity:0; }
-  .orb.blue {
-    background:radial-gradient(circle at 35% 35%,#fff,#38bdf8 42%,#0b4a7a 100%);
-    box-shadow:0 0 26px 10px rgba(56,189,248,.75);
+    background:rgba(8,4,16,.82); animation:dim 1.35s ease forwards; }
+  .fx.hasvideo { animation-duration:3s; }
+  @keyframes dim { 0%{opacity:0} 10%{opacity:1} 84%{opacity:1} 100%{opacity:0} }
+  .orb { position:absolute; top:50%; left:50%; width:32px; height:32px;
+    margin:-16px 0 0 -16px; border-radius:50%; opacity:0; }
+  .orb.blue { background:radial-gradient(circle at 35% 35%,#fff,#38bdf8 42%,#0b4a7a 100%);
+    box-shadow:0 0 24px 10px rgba(56,189,248,.75);
     animation:inL .52s cubic-bezier(.45,0,.85,.45) forwards; }
-  .orb.red {
-    background:radial-gradient(circle at 35% 35%,#fff,#ff2d3d 42%,#6d0713 100%);
-    box-shadow:0 0 26px 10px rgba(255,45,61,.7);
+  .orb.red { background:radial-gradient(circle at 35% 35%,#fff,#ff2d3d 42%,#6d0713 100%);
+    box-shadow:0 0 24px 10px rgba(255,45,61,.7);
     animation:inR .52s cubic-bezier(.45,0,.85,.45) forwards; }
-  @keyframes inL {
-    0%   { opacity:0; transform:translateX(-300px) scale(.35); }
-    20%  { opacity:1; }
-    100% { opacity:1; transform:translateX(-15px) scale(1.2); } }
-  @keyframes inR {
-    0%   { opacity:0; transform:translateX(300px) scale(.35); }
-    20%  { opacity:1; }
-    100% { opacity:1; transform:translateX(15px) scale(1.2); } }
+  @keyframes inL { 0%{opacity:0;transform:translateX(-300px) scale(.35)}
+    20%{opacity:1} 100%{opacity:1;transform:translateX(-15px) scale(1.2)} }
+  @keyframes inR { 0%{opacity:0;transform:translateX(300px) scale(.35)}
+    20%{opacity:1} 100%{opacity:1;transform:translateX(15px) scale(1.2)} }
   .flash { position:absolute; left:50%; top:50%; width:10px; height:10px;
     margin:-5px 0 0 -5px; border-radius:50%; background:#fff; opacity:0;
     animation:flash .3s .5s ease-out forwards; }
-  @keyframes flash {
-    0%   { opacity:0; transform:scale(.4); }
-    35%  { opacity:1; transform:scale(7); }
-    100% { opacity:0; transform:scale(15); } }
-  .beam { position:absolute; left:50%; top:50%; height:26px; width:0;
-    margin-top:-13px; border-radius:13px; opacity:0;
-    background:linear-gradient(90deg,
-      rgba(168,85,247,0) 0%, rgba(168,85,247,.85) 12%,
-      #fff 46%, #f5e9ff 54%, rgba(168,85,247,.85) 88%, rgba(168,85,247,0) 100%);
-    box-shadow:0 0 34px 14px rgba(168,85,247,.72),
-               0 0 90px 34px rgba(124,58,237,.42);
+  @keyframes flash { 0%{opacity:0;transform:scale(.4)}
+    35%{opacity:1;transform:scale(7)} 100%{opacity:0;transform:scale(15)} }
+  .beam { position:absolute; left:50%; top:50%; height:24px; width:0;
+    margin-top:-12px; border-radius:12px; opacity:0;
+    background:linear-gradient(90deg, rgba(168,85,247,0) 0%,
+      rgba(168,85,247,.85) 12%, #fff 46%, #f5e9ff 54%,
+      rgba(168,85,247,.85) 88%, rgba(168,85,247,0) 100%);
+    box-shadow:0 0 32px 13px rgba(168,85,247,.72),
+               0 0 84px 32px rgba(124,58,237,.42);
     animation:lance .55s .62s cubic-bezier(.2,.7,.3,1) forwards; }
   @keyframes lance {
-    0%   { opacity:0; width:0;    left:50%;  transform:translateX(-50%) scaleY(.25); }
-    18%  { opacity:1; transform:translateX(-50%) scaleY(1); }
-    55%  { opacity:1; width:150%; left:50%;  transform:translateX(-50%) scaleY(1); }
-    100% { opacity:0; width:190%; left:112%; transform:translateX(-50%) scaleY(.6); } }
-  .ring { position:absolute; left:50%; top:50%; width:40px; height:40px;
-    margin:-20px 0 0 -20px; border-radius:50%; opacity:0;
-    border:2px solid rgba(196,142,255,.9);
-    animation:ring .5s .66s ease-out forwards; }
-  @keyframes ring {
-    0%   { opacity:.95; transform:scale(.3); }
-    100% { opacity:0;   transform:scale(6); } }
+    0%{opacity:0;width:0;left:50%;transform:translateX(-50%) scaleY(.25)}
+    18%{opacity:1;transform:translateX(-50%) scaleY(1)}
+    55%{opacity:1;width:150%;left:50%;transform:translateX(-50%) scaleY(1)}
+    100%{opacity:0;width:190%;left:112%;transform:translateX(-50%) scaleY(.6)} }
   .channel { position:absolute; left:50%; top:50%; width:340px; height:340px;
     margin:-170px 0 0 -170px; object-fit:contain; opacity:0; pointer-events:none;
     mix-blend-mode:screen; animation:chan .72s ease-out forwards; }
-  @keyframes chan {
-    0%   { opacity:0; transform:scale(.7); }
-    18%  { opacity:1; transform:scale(1); }
-    62%  { opacity:1; transform:scale(1.06); }
-    100% { opacity:0; transform:scale(1.15); } }
-  /* When the clip is in play the orbs stand down and every beat shifts out
-     to land on the clip's starburst at ~2.2s. */
+  @keyframes chan { 0%{opacity:0;transform:scale(.7)}
+    18%{opacity:1;transform:scale(1)} 62%{opacity:1;transform:scale(1.06)}
+    100%{opacity:0;transform:scale(1.15)} }
   .fx.hasvideo .orb { display:none; }
   .fx.hasvideo .channel { animation:chanv 2.38s linear forwards; }
-  @keyframes chanv {
-    0%   { opacity:0; transform:scale(.82); }
-    7%   { opacity:1; transform:scale(1); }
-    88%  { opacity:1; transform:scale(1.05); }
-    100% { opacity:0; transform:scale(1.14); } }
+  @keyframes chanv { 0%{opacity:0;transform:scale(.82)}
+    7%{opacity:1;transform:scale(1)} 88%{opacity:1;transform:scale(1.05)}
+    100%{opacity:0;transform:scale(1.14)} }
   .fx.hasvideo .flash { animation-delay:2.06s; }
   .fx.hasvideo .beam  { animation-delay:2.16s; }
-  .fx.hasvideo .ring  { animation-delay:2.2s; }
 
-  /* ---- tombstone */
-  .stone { display:none; align-items:center; gap:10px; padding:11px 15px;
-    border:1px solid #3b2d55; border-radius:10px; background:#170f24;
-    color:var(--dim); font-size:13.5px; margin-bottom:18px; }
-  .stone.on { display:flex; animation:fadein .3s ease-out; }
-  @keyframes fadein { from { opacity:0; transform:translateY(-5px); }
-                      to   { opacity:1; } }
-  .stone .dot { width:7px; height:7px; border-radius:50%; background:var(--purple);
-    box-shadow:0 0 9px 2px rgba(168,85,247,.85); flex:none; }
-  .stone b { color:#c9a6ff; font-weight:600; }
-  .stone .score { margin-left:auto; font-variant-numeric:tabular-nums;
-    color:#7d7395; font-size:12.5px; }
-  .stone a { color:var(--dim); text-decoration:underline; cursor:pointer;
-    font-size:12.5px; }
-  .stone a:hover { color:var(--ink); }
-</style></head><body><main>
+  /* The aftermath: a hole through the post, not a collapsed post. */
+  .hole { position:absolute; left:50%; top:50%; pointer-events:none;
+    background:url("__HOLE__") center/contain no-repeat;
+    animation:holein .28s cubic-bezier(.2,.8,.3,1.25) forwards; }
+  @keyframes holein {
+    0%{opacity:0;transform:translate(-50%,-50%) scale(.25) rotate(-18deg)}
+    100%{opacity:1;transform:translate(-50%,-50%) scale(1) rotate(0)} }
+</style></head><body>
   <h1>LinkedInDestroyer</h1>
-  <p class="sub">Paste a LinkedIn post. Scored locally &mdash; slop gets the
-  Hollow Purple.</p>
+  <p class="sub">Paste a LinkedIn post. Scored locally &mdash; slop gets a hole
+  through it.</p>
   <textarea id="t" placeholder="Paste the post here..." autofocus></textarea>
-  <button id="b" onclick="go()">Analyze</button>
+  <br><button id="b" onclick="go()">Analyze</button>
   <div id="out"></div>
-</main>
-<svg width="0" height="0" style="position:absolute">
-  <filter id="shred" x="-25%" y="-25%" width="150%" height="150%">
-    <feTurbulence type="fractalNoise" baseFrequency="0.014 0.045"
-                  numOctaves="3" seed="7" result="noise"/>
-    <feDisplacementMap in="SourceGraphic" in2="noise" scale="0"
-                       xChannelSelector="R" yChannelSelector="G">
-      <animate attributeName="scale" from="0" to="105" dur="0.78s"
-               begin="indefinite" fill="freeze" id="shredAnim"/>
-    </feDisplacementMap>
-  </filter>
-</svg>
 <script>
 const NAMES = {
   milestone:"Genuine milestone", helpful_info:"Helpful information",
@@ -202,7 +132,7 @@ const FX_HTML =
   '<video class="channel" muted playsinline preload="auto">' +
   '<source src="/clip" type="video/mp4"></video>' +
   '<div class="orb blue"></div><div class="orb red"></div>' +
-  '<div class="flash"></div><div class="ring"></div><div class="beam"></div>';
+  '<div class="flash"></div><div class="beam"></div>';
 
 /* Probe once: does the server have the Gojo clip? 404 -> CSS orbs. */
 let hasVideo = false;
@@ -213,69 +143,58 @@ let hasVideo = false;
   v.load();
 })();
 
-/* Invalidates the pending shred/cleanup timers of an earlier analysis so a
-   re-run can't disintegrate the new card with the old verdict's timers. */
+/* Invalidates pending timers from an earlier analysis so a re-run can't
+   pierce the new card with the old verdict's timers. */
 let runToken = 0;
 
-function bar(k, v, flagged, good, threshold){
+function bar(k, v, flagged, threshold){
   const tick = (threshold != null && threshold <= 1)
     ? '<div class="tick" style="left:'+(threshold*100)+'%" title="fires at '+
       threshold.toFixed(2)+'"></div>'
     : '';
-  return '<div class="row"><div class="top"><span class="name">'+NAMES[k]+
-         '</span><span class="val">'+v.toFixed(2)+'</span></div>'+
+  const name = flagged ? '<b>'+NAMES[k]+' (fired)</b>' : NAMES[k];
+  return '<div class="row"><div class="top"><span>'+name+
+         '</span><span>'+v.toFixed(2)+'</span></div>'+
          '<div class="track"><div class="fill'+(flagged?' hit':'')+
-         (good?' good':'')+'" style="width:'+(v*100)+'%"></div>'+tick+
-         '</div></div>';
+         '" style="width:'+(v*100)+'%"></div>'+tick+'</div></div>';
 }
 
-function resetShred(){
-  try { document.getElementById('shredAnim').endElement(); } catch(e) {}
-  document.querySelector('#shred feDisplacementMap').setAttribute('scale','0');
-}
-
-function fire(worstName, worstScore){
+function fire(){
   const my = ++runToken;
-  const stage = document.getElementById('stage');
-  const post  = document.getElementById('post');
-  const fx    = document.getElementById('fx');
-  resetShred();
+  const post = document.getElementById('post');
+  const fx = document.getElementById('fx');
   fx.innerHTML = FX_HTML;
   if(hasVideo){
     fx.classList.add('hasvideo');
     const v = fx.querySelector('video');
     if(v){ try { v.currentTime = 0; v.play(); } catch(e) {} }
   }
-  fx.classList.add('on');
-  const shredAt = hasVideo ? 2260 : 700;
-  const doneAt  = hasVideo ? 2960 : 1400;
+  fx.style.display = 'block';
+  const holeAt = hasVideo ? 2260 : 700;
+  const doneAt = hasVideo ? 3000 : 1400;
   setTimeout(() => {
     if(my !== runToken) return;
-    document.getElementById('shredAnim').beginElement();
-    post.classList.add('dissolving');
-    stage.classList.add('collapsing');
-  }, shredAt);
+    const h = document.createElement('div');
+    h.className = 'hole'; h.id = 'hole';
+    // Scale the hole to the post so it pierces it, not the whole page.
+    const size = Math.min(250, Math.max(90, post.offsetHeight * 1.1));
+    h.style.width = h.style.height = size + 'px';
+    post.appendChild(h);
+  }, holeAt);
   setTimeout(() => {
     if(my !== runToken) return;
-    post.style.display = 'none';
-    fx.classList.remove('on');
-    document.getElementById('stone').classList.add('on');
+    fx.style.display = 'none'; fx.innerHTML = '';
+    document.getElementById('note').style.display = '';
   }, doneAt);
 }
 
 function showAnyway(){
   runToken++;
-  const stage = document.getElementById('stage');
-  const post  = document.getElementById('post');
-  const fx    = document.getElementById('fx');
-  document.getElementById('stone').classList.remove('on');
-  post.style.display = '';
-  post.classList.remove('dissolving');
-  stage.classList.remove('collapsing');
-  stage.style.maxHeight = 'none';
-  fx.classList.remove('on'); fx.classList.remove('hasvideo');
-  fx.innerHTML = '';
-  resetShred();
+  const h = document.getElementById('hole');
+  if(h) h.remove();
+  document.getElementById('note').style.display = 'none';
+  const fx = document.getElementById('fx');
+  fx.style.display = 'none'; fx.innerHTML = '';
 }
 
 async function go(){
@@ -283,7 +202,6 @@ async function go(){
   const out = document.getElementById('out');
   const btn = document.getElementById('b');
   runToken++;
-  resetShred();
   if(!text.trim()){ out.innerHTML = ''; return; }
   btn.disabled = true; btn.textContent = 'Analyzing...';
   try {
@@ -294,48 +212,42 @@ async function go(){
     const entries = Object.entries(d.scores);
     const keep = entries.filter(([k]) => KEEP.includes(k));
     const nuke = entries.filter(([k]) => !KEEP.includes(k));
-    // The tombstone names the axis that actually FIRED (crossed its own
-    // threshold), not merely the highest number -- a 0.85 that fires at 0.93
-    // must never outrank a 0.78 that fired at 0.71.
+    // Name the axis that actually FIRED, never just the biggest number.
     const fired = nuke.filter(([k]) => d.flagged[k]).sort((a,b) => b[1]-a[1]);
     const worst = fired.length ? fired[0] : nuke.sort((a,b) => b[1]-a[1])[0];
     const best  = keep.sort((a,b) => b[1]-a[1])[0];
 
     let h;
     if(d.is_slop){
-      h = '<div class="verdict nuke">NUKED &mdash; '+NAMES[worst[0]]+' '+
-          worst[1].toFixed(2)+'</div>';
+      h = '<p class="verdict"><b>NUKED &mdash; '+NAMES[worst[0]]+' '+
+          worst[1].toFixed(2)+'</b></p>';
     } else {
-      h = '<div class="verdict clean">Kept'+(best && best[1] > 0.5
-          ? ' &mdash; reads as '+NAMES[best[0]].toLowerCase() : '')+'</div>';
+      h = '<p class="verdict">Kept'+(best && best[1] > 0.5
+          ? ' &mdash; reads as '+NAMES[best[0]].toLowerCase() : '')+'</p>';
     }
 
-    h += '<div class="stage" id="stage">'+
-         '<div class="post'+(d.is_slop ? '' : ' kept')+'" id="post">'+
-         '<div class="body"></div></div>'+
-         '<div class="fx" id="fx"></div></div>'+
-         '<div class="stone" id="stone"><span class="dot"></span>'+
-         '<span>Nuked &mdash; <b></b></span><span class="score"></span>'+
-         '<a onclick="showAnyway()">show anyway</a></div>';
+    h += '<div class="post" id="post"><div class="body"></div>'+
+         '<div class="fx" id="fx" style="display:none"></div></div>'+
+         '<p class="note" id="note" style="display:none">hollow purple &mdash; '+
+         '<span></span> &middot; <a onclick="showAnyway()">show anyway</a></p>';
 
     h += '<div class="group">Worth keeping</div>';
-    for(const [k,v] of keep) h += bar(k, v, false, true, null);
+    for(const [k,v] of keep) h += bar(k, v, false, null);
     h += '<div class="group">Slop</div>';
     for(const [k,v] of nuke)
-      h += bar(k, v, d.flagged[k], false, (d.thresholds || {})[k]);
-    h += '<p class="hint">Green bars are reasons to keep a post. Each slop bar '+
-         'has a tick at its firing point &mdash; a bar turns purple and nukes '+
-         'the post only when it passes its own tick, so a 0.78 can fire while '+
-         'a 0.85 on a stricter axis does not. Scores are independent &mdash; '+
-         'a post can be a real milestone <em>and</em> engagement bait at once.</p>';
+      h += bar(k, v, d.flagged[k], (d.thresholds || {})[k]);
+    h += '<p class="hint">Each slop bar has a tick at its firing point '+
+         '&mdash; an axis nukes the post only when it passes its own tick, '+
+         'so a 0.78 can fire while a 0.85 on a stricter axis does not. '+
+         'Scores are independent.</p>';
     out.innerHTML = h;
 
     /* The post text goes in via textContent, never innerHTML. */
     out.querySelector('#post .body').textContent = text.trim();
     if(d.is_slop){
-      out.querySelector('#stone b').textContent = NAMES[worst[0]];
-      out.querySelector('#stone .score').textContent = worst[1].toFixed(2);
-      setTimeout(() => fire(NAMES[worst[0]], worst[1]), 350);
+      out.querySelector('#note span').textContent =
+        NAMES[worst[0]].toLowerCase()+' '+worst[1].toFixed(2);
+      setTimeout(fire, 300);
     }
   } catch(e){ out.innerHTML = '<p class="err">'+e+'</p>'; }
   finally { btn.disabled = false; btn.textContent = 'Analyze'; }
@@ -344,6 +256,8 @@ document.getElementById('t').addEventListener('keydown', e => {
   if((e.metaKey || e.ctrlKey) && e.key === 'Enter') go();
 });
 </script></body></html>"""
+
+PAGE = _PAGE_TEMPLATE.replace("__HOLE__", HOLE_URI)
 
 
 def serve(model_path: Path, port: int = 8000, open_browser: bool = True) -> None:
