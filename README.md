@@ -30,8 +30,11 @@ errs toward letting slop through rather than eating a real milestone.
 
 `extension/` is fully self-contained: the MiniLM encoder as ONNX
 (`model/encoder.onnx`, built by `lie export`), the tokenizer and logistic
-heads in `background.js`, the feed scanner and animation in `content.js`,
-and the Gojo clip (`gojo-channel-key.mp4` — orbs play if it's missing).
+heads in `background.js`, and the feed scanner and full effect in
+`content.js`. The whole sequence — the page-wide blue/red conjuring, the
+orb flying past your shoulder into the post, the hole — is CSS and a small
+rAF loop; no video footage. Optional `hollow-sound.mp3` / `hollow-impact.mp3`
+in `extension/` add the conjuring and blast audio (silent if absent).
 
 ## Rebuild the model (five commands)
 
@@ -54,22 +57,3 @@ imports from it), `corpus.py` (text cleanup + structural features),
 Collected posts and your browser session stay in `data/`, which is gitignored
 and never ships.
 
-## Better footage
-
-`BLENDER_BRIEF.md` is a complete render brief for producing the real shot in
-Blender — the sphere charging and firing straight out of the screen. Hand it
-to any Blender-capable agent; the deliverable drops in as
-`extension/hollow-shot.webm` and the extension picks it up automatically,
-preferring it over the clip below.
-
-## The clip
-
-`extension/gojo-channel-key.mp4` is the channel-beat clip: the source video
-trimmed to converge→merge→starburst with its background crushed to black so
-it composites over the page. Rebuild it from a new source clip with:
-
-```bash
-ffmpeg -ss 0.9 -t 4.4 -i gojo-channel-source.mp4 \
-  -vf "crop=380:360:130:0,curves=all='0/0 0.5/0.05 0.72/0.38 1/1',setpts=(PTS-STARTPTS)/1.9,fps=30" \
-  -an -c:v libx264 -pix_fmt yuv420p -crf 20 extension/gojo-channel-key.mp4
-```

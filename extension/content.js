@@ -52,43 +52,30 @@
       animation:lieFlash .3s 2s ease-out forwards; }
     @keyframes lieFlash { 0%{opacity:0;transform:scale(.4)}
       35%{opacity:1;transform:scale(6)} 100%{opacity:0;transform:scale(13)} }
-    /* The travel: after the charge, the orb recedes away from the viewer
-       for ~2s -- big and close, shrinking into the distance -- and the
-       hole lands as it vanishes. (The Blender flyby replaces this.) */
-    .lie-ball { position:absolute; left:50%; top:50%; width:90px; height:90px;
-      border-radius:50%; opacity:0; pointer-events:none;
-      background:radial-gradient(circle at 40% 40%, #fff, #d8b4fe 30%,
-        #a855f7 60%, #6d28d9 100%);
-      box-shadow:0 0 60px 30px rgba(168,85,247,.9),
-                 0 0 150px 75px rgba(124,58,237,.5);
-      animation:lieThrow 1.9s 2.2s cubic-bezier(.5,0,.85,.6) forwards; }
-    @keyframes lieThrow {
-      0%{opacity:0;transform:translate(-50%,-50%) scale(2.4)}
-      10%{opacity:1;transform:translate(-50%,-50%) scale(2.2)}
-      85%{opacity:1;transform:translate(-50%,-50%) scale(.14)}
-      100%{opacity:0;transform:translate(-50%,-50%) scale(.08)} }
-    .lie-chan { position:absolute; left:50%; top:50%; width:340px; height:340px;
-      margin:-170px 0 0 -170px; object-fit:contain; opacity:0;
-      pointer-events:none; mix-blend-mode:screen;
-      animation:lieChan 2.38s linear forwards; }
-    @keyframes lieChan { 0%{opacity:0;transform:scale(.82)}
-      7%{opacity:1;transform:scale(1)} 88%{opacity:1;transform:scale(1.05)}
-      100%{opacity:0;transform:scale(1.14)} }
-    .lie-fx.hasvideo .lie-orb { display:none; }
-
-    /* Blender-rendered shot (see BLENDER_BRIEF.md): the footage IS the whole
-       sequence -- charge, fire at the camera, whiteout -- so it covers the
-       full post and the CSS orbs/ball/flash all stand down. A .webm with an
-       alpha channel composites directly; the .mp4 fallback is keyed by
-       screen blend against the dim backdrop. */
-    .lie-fx.hasshot .lie-chan { left:0; top:0; width:100%; height:100%;
-      margin:0; object-fit:cover;
-      animation:lieChanShot 4.4s linear forwards; }
-    .lie-fx.hasshot .lie-chan.alpha { mix-blend-mode:normal; }
-    @keyframes lieChanShot { 0%{opacity:0;transform:none}
-      4%{opacity:1} 95%{opacity:1} 100%{opacity:0;transform:none} }
-    .lie-fx.hasshot .lie-orb, .lie-fx.hasshot .lie-ball,
-    .lie-fx.hasshot .lie-flash { display:none; }
+    /* The travel: the orb lives on the PAGE, not in the post. It blows in
+       past the viewer's shoulder -- screen-filling, motion-blurred -- then
+       shrinks with true 1/z perspective as it homes onto the slop post.
+       Position and scale come from a rAF loop (see flyby()) so it lands on
+       the post even if the feed is scrolling under it. */
+    .lie-comet { position:fixed; left:0; top:0; pointer-events:none;
+      z-index:2147482001; will-change:transform; }
+    .lie-comet .t { position:absolute; right:26px; top:-60px; width:900px;
+      height:120px; transform-origin:right center; border-radius:60px;
+      background:linear-gradient(90deg, rgba(168,85,247,0),
+        rgba(168,85,247,.55) 60%, rgba(216,180,254,.85)); }
+    .lie-comet .o { position:absolute; left:-60px; top:-60px; width:120px;
+      height:120px; border-radius:50%;
+      background:radial-gradient(circle at 42% 42%, #fff, #e9d5ff 26%,
+        #a855f7 62%, #6d28d9 100%);
+      box-shadow:0 0 70px 35px rgba(168,85,247,.9),
+                 0 0 190px 95px rgba(124,58,237,.5); }
+    .lie-boom { position:fixed; pointer-events:none; z-index:2147482001;
+      width:120px; height:120px; margin:-60px 0 0 -60px; border-radius:50%;
+      background:radial-gradient(circle, #fff 18%, #d8b4fe 45%,
+        rgba(168,85,247,.6) 68%, rgba(124,58,237,0) 100%);
+      animation:lieBoom .38s ease-out forwards; }
+    @keyframes lieBoom { 0%{opacity:1;transform:scale(.3)}
+      55%{opacity:1;transform:scale(3.4)} 100%{opacity:0;transform:scale(5)} }
     .lie-hole { position:absolute; left:50%; top:50%; pointer-events:none;
       z-index:55; background:url("${HOLE_URI}") center/100% 100% no-repeat;
       animation:lieHole .28s cubic-bezier(.2,.8,.3,1.25) forwards; }
@@ -140,29 +127,6 @@
   `;
   document.head.appendChild(style);
 
-  // Effect footage ships inside the extension; hand it to the page as a
-  // blob: URL (LinkedIn's CSP allows blob video -- its own player uses it).
-  // Preference order: the Blender shot with alpha, the Blender shot on
-  // black, the legacy Gojo channel clip. Nothing present -> CSS orbs.
-  const CLIPS = [
-    { file: "hollow-shot.webm", kind: "shot", alpha: true },
-    { file: "hollow-shot.mp4", kind: "shot", alpha: false },
-    { file: "gojo-channel-key.mp4", kind: "legacy", alpha: false },
-  ];
-  let clipUrl = null;
-  let clip = null;
-  (function loadClip(i, retried) {
-    if (i >= CLIPS.length) {
-      // Whole chain missing -- transient? One more pass, then orbs forever.
-      if (!retried) setTimeout(() => loadClip(0, true), 2000);
-      return;
-    }
-    fetch(chrome.runtime.getURL(CLIPS[i].file))
-      .then((r) => (r.ok ? r.blob() : Promise.reject()))
-      .then((b) => { clipUrl = URL.createObjectURL(b); clip = CLIPS[i]; })
-      .catch(() => loadClip(i + 1, retried)); // a 404 is definitive; move on
-  })(0, false);
-
   // Two sounds, two moments: hollow-sound.* is Gojo conjuring (plays with
   // the page charge), hollow-impact.* is the blast (plays as the hole
   // punches). Chrome may decline autoplay until the user has interacted
@@ -183,6 +147,53 @@
     const a = new Audio(sounds[slot]);
     a.volume = volume;
     a.play().catch(() => {});
+  }
+
+  // The orb zooms past the viewer and away to the post: it enters from a
+  // bottom corner of the SCREEN at screen-filling size (that is the "past
+  // your shoulder" moment) and both its position and scale follow a 1/z
+  // pinhole projection toward the post's center, re-read every frame so it
+  // still lands if the feed scrolls mid-flight. Close = blurred, far = sharp.
+  function flyby(card, dur) {
+    const el = document.createElement("div");
+    el.className = "lie-comet";
+    el.innerHTML = '<div class="t"></div><div class="o"></div>';
+    document.body.appendChild(el);
+    const trail = el.firstChild;
+    const r0 = card.getBoundingClientRect();
+    const side = r0.left + r0.width / 2 < innerWidth / 2 ? 1.25 : -0.25;
+    const sx = innerWidth * side;          // enter from the emptier side...
+    const sy = innerHeight * 1.3;          // ...and from below the viewer
+    const K = 9;                           // depth: z runs 1 -> 1+K
+    const smax = (2.3 * Math.max(innerWidth, innerHeight)) / 120;
+    const zEnd = 1 / (1 + K);
+    const t0 = performance.now();
+    (function step(now) {
+      const t = Math.min(1, (now - t0) / dur);
+      const u = Math.pow(t, 1.5);   // hold the close pass a beat, then whoosh
+      const r = card.getBoundingClientRect();
+      const tx = r.left + r.width / 2;
+      const ty = r.top + r.height / 2;
+      const z = 1 / (1 + K * u);                 // 1 (at your ear) -> 1/10
+      const p = (z - zEnd) / (1 - zEnd);         // same curve, mapped 1 -> 0
+      const x = tx + (sx - tx) * p;
+      const y = ty + (sy - ty) * p;
+      const s = Math.max(0.5, smax * p);
+      const a = Math.atan2(ty - y, tx - x) || 0;
+      el.style.transform =
+        `translate(${x}px,${y}px) rotate(${a}rad) scale(${s})`;
+      el.style.opacity = t < 0.04 ? t / 0.04 : 1;
+      el.style.filter = `blur(${3 * p}px)`;   // scales with the transform
+      trail.style.opacity = 0.25 + 0.75 * p;     // long smear near, dot far
+      if (t < 1) { requestAnimationFrame(step); return; }
+      el.remove();
+      const boom = document.createElement("div");
+      boom.className = "lie-boom";
+      boom.style.left = tx + "px";
+      boom.style.top = ty + "px";
+      document.body.appendChild(boom);
+      setTimeout(() => boom.remove(), 450);
+    })(t0);
   }
 
   function conjure(ms) {
@@ -252,24 +263,15 @@
     fx.className = "lie-fx";
     fx.innerHTML =
       '<div class="lie-orb b"></div><div class="lie-orb r"></div>' +
-      '<div class="lie-flash"></div><div class="lie-ball"></div>';
-    if (clipUrl) {
-      fx.classList.add(clip.kind === "shot" ? "hasshot" : "hasvideo");
-      const vid = document.createElement("video");
-      vid.className = "lie-chan" + (clip.alpha ? " alpha" : "");
-      vid.muted = true;
-      vid.playsInline = true;
-      vid.src = clipUrl;
-      fx.prepend(vid);
-      vid.play().catch(() => {});
-    }
+      '<div class="lie-flash"></div>';
     card.appendChild(fx);
     // Matched to the scene audio: incantation ends ~2.2s, the orb travels
-    // ~2s, impact at 4.2s. Same in every mode; the legacy clip simply plays
-    // during the incantation, and the Blender flyby owns 2.2-4.2s.
+    // ~2s past the viewer and away to the post, impact at 4.2s.
+    const flyAt = 2200;
     const holeAt = 4200;
     const doneAt = 4900;
     conjure(holeAt);   // page-wide blue+red merging to purple, ends on impact
+    setTimeout(() => flyby(card, holeAt - flyAt), flyAt);
     setTimeout(() => {
       playSound("impact", 0.8);
       hole(card, key, v);
