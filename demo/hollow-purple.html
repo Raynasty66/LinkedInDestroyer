@@ -38,9 +38,14 @@
   .stage.collapsing{animation:collapse .42s .62s ease-in forwards}
   @keyframes collapse{to{max-height:46px;margin-bottom:0}}
 
-  /* ---- effect layer ---- */
+  /* ---- effect layer ----
+     No z-index here, deliberately: giving .fx a z-index makes it a stacking
+     context, which ISOLATES the video's mix-blend-mode -- the clip would
+     blend against the transparent fx layer instead of the post behind it,
+     and its black background would paint as a solid box. DOM order alone
+     already puts .fx above the post. */
   .fx{position:absolute;inset:0;pointer-events:none;overflow:visible;
-    display:none;z-index:5}
+    display:none}
   .fx.on{display:block}
 
   /* Both orbs are anchored to the post's centre and travel inward via
@@ -107,8 +112,22 @@
     62%{opacity:1;transform:scale(1.06)}
     100%{opacity:0;transform:scale(1.15)}
   }
-  /* When the clip is in play the CSS orbs stand down. */
+  /* When the clip is in play the CSS orbs stand down, and the whole
+     sequence stretches so the channeling gets its full screen time: the
+     keyed clip runs 2.3s (converge -> merge -> ignition starburst), so the
+     flash/beam/ring beats are pushed out to land on the starburst instead
+     of at the 0.62s mark the orb-only version uses. */
   .fx.hasvideo .orb{display:none}
+  .fx.hasvideo .channel{animation:chanv 2.38s linear forwards}
+  @keyframes chanv{
+    0%{opacity:0;transform:scale(.82)}
+    7%{opacity:1;transform:scale(1)}
+    88%{opacity:1;transform:scale(1.05)}
+    100%{opacity:0;transform:scale(1.14)}
+  }
+  .fx.hasvideo .flash{animation-delay:2.06s}
+  .fx.hasvideo .beam{animation-delay:2.16s}
+  .fx.hasvideo .ring{animation-delay:2.2s}
 
   /* Ring shockwave at the moment of impact. */
   .ring{position:absolute;left:50%;top:50%;width:40px;height:40px;
@@ -184,8 +203,11 @@ Agree? 👇</div>
     </div>
 
     <div class="fx" id="fx">
+      <!-- The -key variant is the source clip trimmed to the channel beat
+           with its background crushed to black so screen-blend keys it out.
+           Rebuild it from the original with ffmpeg (see assets/README.txt). -->
       <video class="channel" id="channel" muted playsinline preload="auto">
-        <source src="assets/gojo-channel.mp4" type="video/mp4">
+        <source src="assets/gojo-channel-key.mp4" type="video/mp4">
         <source src="assets/gojo-channel.webm" type="video/webm">
       </video>
       <div class="orb blue"></div>
@@ -211,9 +233,10 @@ Agree? 👇</div>
   </div>
 
   <p class="note">
-    Total run 1.4s. The post is shredded with an SVG turbulence displacement,
-    not just faded &mdash; it comes apart along the beam. Timings live in the
-    CSS keyframes; the disintegration strength is the <code>scale</code> on
+    Total run 1.4s with the CSS orbs, ~3s when the clip drives the channel
+    beat. The post is shredded with an SVG turbulence displacement, not just
+    faded &mdash; it comes apart along the beam. Timings live in the CSS
+    keyframes; the disintegration strength is the <code>scale</code> on
     <code>#shredAnim</code>.
     <br><br>
     <span id="clipnote">No clip found &mdash; using the CSS orbs. Drop a file at
@@ -261,18 +284,22 @@ function fire(){
   }
   fx.classList.add('on');
 
-  // Beat 4 lands as the lance passes through, not after it.
+  // Beat 4 lands as the lance passes through, not after it. With the clip
+  // in play everything shifts out to sit on the starburst at ~2.2s.
+  const shredAt   = hasVideo ? 2260 : 700;
+  const cleanupAt = hasVideo ? 2960 : 1400;
+
   timers.push(setTimeout(() => {
     anim.beginElement();
     post.classList.add('dissolving');
     stage.classList.add('collapsing');
-  }, 700));
+  }, shredAt));
 
   timers.push(setTimeout(() => {
     post.style.display = 'none';
     fx.classList.remove('on');
     stone.classList.add('on');
-  }, 1400));
+  }, cleanupAt));
 }
 
 function reset(){
