@@ -14,9 +14,11 @@ sequence it belongs to, because your footage is only the FINAL act:
    that instant the extension punches the cracked hole through the post,
    under your burst.
 
-So: **your clip is empty for the first 1.7 seconds.** No charge-up, no
+So: **your clip is empty for the first 2.2 seconds.** No charge-up, no
 orbs forming — the page tint is doing that. Then the flyby, then the
-detonation, then empty again.
+detonation, then empty again. The timing mirrors the source scene's audio:
+the incantation ends at 2.2 s, the orb travels for two full seconds, and
+the blast hits at 4.2 s.
 
 ## What earlier renders got wrong (do not repeat)
 
@@ -26,15 +28,15 @@ detonation, then empty again.
 2. Flying toward the camera. The travel is AWAY from the viewer.
 3. A visible floor/backdrop. Nothing but the orb, ever.
 
-## The shot, beat by beat (2.8 s total, 30 fps, 84 frames)
+## The shot, beat by beat (4.4 s total, 30 fps, 132 frames)
 
 | time | what happens |
 |---|---|
-| 0.0 – 1.7 s | **Empty.** Fully transparent (alpha) / pure black (fallback). The page-level conjuring is happening; your frame shows nothing. |
-| 1.7 – 2.1 s | **The flyby.** The violet sphere (#a855f7 body, white-hot core) enters from the lower-left or lower-right corner EXTREMELY close — so close its edge fills 60–80% of the frame and part of it is cut off by the frame border, heavily motion-blurred, like it just passed our shoulder. Over these 12 frames it sweeps toward frame center and recedes hard with perspective, shrinking to **~6% of frame width**, violet light trail streaming behind it back toward the viewer. |
-| 2.1 – 2.2 s | **Detonation.** The distant sphere bursts at frame center: hard white-violet flash expanding to ~55% of frame width plus an expanding shockwave ring. (The extension reveals the hole at this moment.) |
-| 2.2 – 2.6 s | Burst decays; sparks/embers drift and fade. |
-| 2.6 – 2.8 s | Empty again. |
+| 0.0 – 2.2 s | **Empty.** Fully transparent (alpha) / pure black (fallback). The page-level conjuring and incantation are happening; your frame shows nothing. |
+| 2.2 – 2.6 s | **The pass.** The violet sphere (#a855f7 body, white-hot core) enters from the lower-left or lower-right corner EXTREMELY close — so close its edge fills 60–80% of the frame and part of it is cut off by the frame border, heavily motion-blurred, like it just passed our shoulder. |
+| 2.6 – 4.0 s | **The travel.** The sphere recedes into the distance with perspective — a long, readable flight, not a blink: it shrinks steadily from filling the frame down to **~6% of frame width** at center, violet light trail streaming behind it back toward the viewer, small perspective drift so it feels alive. This beat is 1.4 s long on purpose; the audio's whoosh rides it. |
+| 4.0 – 4.2 s | **Detonation.** The distant sphere bursts at frame center: hard white-violet flash expanding to ~55% of frame width plus an expanding shockwave ring, peaking near 4.15 s. (The extension reveals the hole at 4.2 s.) |
+| 4.2 – 4.4 s | Burst decays fast; sparks fade; end empty. |
 
 ## Look
 
@@ -46,7 +48,7 @@ detonation, then empty again.
 
 ## Delivery (hard requirements — unchanged)
 
-- **Frame:** square, 720×720. **Duration:** 2.8 s at 30 fps (84 frames).
+- **Frame:** square, 720×720. **Duration:** 4.4 s at 30 fps (132 frames).
 - **Preferred — WebM with alpha** (transparent film, PNG sequence, then):
 
   ```bash
@@ -69,11 +71,12 @@ detonation, then empty again.
 
 ## Self-check before you hand it off
 
-1. 84 frames, 720×720, ≤ 4 MB, no audio; alpha shows `yuva420p` in ffprobe.
-2. Scrub frame 30 (1.0 s): completely empty.
-3. Scrub frame 54 (1.8 s): the sphere is huge, clipped by the frame edge,
+1. 132 frames, 720×720, ≤ 4 MB, no audio; alpha shows `yuva420p` in ffprobe.
+2. Scrub frame 45 (1.5 s): completely empty.
+3. Scrub frame 72 (2.4 s): the sphere is huge, clipped by the frame edge,
    motion-blurred — unmistakably passing close by.
-4. Scrub frame 60 (2.0 s): small sphere near center, trail pointing back
-   toward the viewer.
-5. Scrub frame 65 (~2.17 s): detonation at or near peak.
-6. Last frame: fully transparent (webm) or pure black (mp4).
+4. Scrub frame 100 (3.33 s): mid-travel — the sphere is clearly smaller and
+   receding, trail pointing back toward the viewer.
+5. Scrub frame 118 (3.93 s): small sphere near center, about to burst.
+6. Scrub frame 125 (~4.17 s): detonation at or near peak.
+7. Last frame: fully transparent (webm) or pure black (mp4).

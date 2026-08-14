@@ -29,41 +29,44 @@
 
   const style = document.createElement("style");
   style.textContent = `
+    /* One timeline for every mode, matched to the scene audio:
+       0-2.2s incantation (charge), 2.2-4.1s the orb travels, 4.2s impact. */
     .lie-fx { position:absolute; inset:0; pointer-events:none; z-index:60; overflow:hidden;
-      background:rgba(8,4,16,.82); animation:lieDim 1.5s ease forwards; }
-    .lie-fx.hasvideo { animation-duration:3s; }
-    .lie-fx.hasshot { animation-duration:2.9s; }
+      background:rgba(8,4,16,.82); animation:lieDim 4.6s ease forwards; }
     @keyframes lieDim { 0%{opacity:0} 12%{opacity:1} 82%{opacity:1}
                         100%{opacity:0} }
     .lie-orb { position:absolute; top:50%; left:50%; width:30px; height:30px;
       margin:-15px 0 0 -15px; border-radius:50%; opacity:0; }
     .lie-orb.b { background:radial-gradient(circle at 35% 35%,#fff,#38bdf8 42%,#0b4a7a 100%);
       box-shadow:0 0 22px 9px rgba(56,189,248,.75);
-      animation:lieInL .5s cubic-bezier(.45,0,.85,.45) forwards; }
+      animation:lieInL 1.9s cubic-bezier(.45,0,.85,.45) forwards; }
     .lie-orb.r { background:radial-gradient(circle at 35% 35%,#fff,#ff2d3d 42%,#6d0713 100%);
       box-shadow:0 0 22px 9px rgba(255,45,61,.7);
-      animation:lieInR .5s cubic-bezier(.45,0,.85,.45) forwards; }
+      animation:lieInR 1.9s cubic-bezier(.45,0,.85,.45) forwards; }
     @keyframes lieInL { 0%{opacity:0;transform:translateX(-260px) scale(.35)}
       20%{opacity:1} 100%{opacity:1;transform:translateX(-14px) scale(1.15)} }
     @keyframes lieInR { 0%{opacity:0;transform:translateX(260px) scale(.35)}
       20%{opacity:1} 100%{opacity:1;transform:translateX(14px) scale(1.15)} }
     .lie-flash { position:absolute; left:50%; top:50%; width:10px; height:10px;
       margin:-5px 0 0 -5px; border-radius:50%; background:#fff; opacity:0;
-      animation:lieFlash .3s .48s ease-out forwards; }
+      animation:lieFlash .3s 2s ease-out forwards; }
     @keyframes lieFlash { 0%{opacity:0;transform:scale(.4)}
       35%{opacity:1;transform:scale(6)} 100%{opacity:0;transform:scale(13)} }
+    /* The travel: after the charge, the orb recedes away from the viewer
+       for ~2s -- big and close, shrinking into the distance -- and the
+       hole lands as it vanishes. (The Blender flyby replaces this.) */
     .lie-ball { position:absolute; left:50%; top:50%; width:90px; height:90px;
       border-radius:50%; opacity:0; pointer-events:none;
       background:radial-gradient(circle at 40% 40%, #fff, #d8b4fe 30%,
         #a855f7 60%, #6d28d9 100%);
       box-shadow:0 0 60px 30px rgba(168,85,247,.9),
                  0 0 150px 75px rgba(124,58,237,.5);
-      animation:lieShot .5s .55s ease-in forwards; }
-    @keyframes lieShot {
-      0%{opacity:0;transform:translate(-50%,-50%) scale(.2)}
-      25%{opacity:1;transform:translate(-50%,-50%) scale(.9)}
-      70%{opacity:1;transform:translate(-50%,-50%) scale(2.6)}
-      100%{opacity:0;transform:translate(-50%,-50%) scale(3.4)} }
+      animation:lieThrow 1.9s 2.2s cubic-bezier(.5,0,.85,.6) forwards; }
+    @keyframes lieThrow {
+      0%{opacity:0;transform:translate(-50%,-50%) scale(2.4)}
+      10%{opacity:1;transform:translate(-50%,-50%) scale(2.2)}
+      85%{opacity:1;transform:translate(-50%,-50%) scale(.14)}
+      100%{opacity:0;transform:translate(-50%,-50%) scale(.08)} }
     .lie-chan { position:absolute; left:50%; top:50%; width:340px; height:340px;
       margin:-170px 0 0 -170px; object-fit:contain; opacity:0;
       pointer-events:none; mix-blend-mode:screen;
@@ -72,8 +75,6 @@
       7%{opacity:1;transform:scale(1)} 88%{opacity:1;transform:scale(1.05)}
       100%{opacity:0;transform:scale(1.14)} }
     .lie-fx.hasvideo .lie-orb { display:none; }
-    .lie-fx.hasvideo .lie-flash { animation-delay:2.06s; }
-    .lie-fx.hasvideo .lie-ball  { animation-delay:2.16s; }
 
     /* Blender-rendered shot (see BLENDER_BRIEF.md): the footage IS the whole
        sequence -- charge, fire at the camera, whiteout -- so it covers the
@@ -82,10 +83,10 @@
        screen blend against the dim backdrop. */
     .lie-fx.hasshot .lie-chan { left:0; top:0; width:100%; height:100%;
       margin:0; object-fit:cover;
-      animation:lieChanShot 2.8s linear forwards; }
+      animation:lieChanShot 4.4s linear forwards; }
     .lie-fx.hasshot .lie-chan.alpha { mix-blend-mode:normal; }
     @keyframes lieChanShot { 0%{opacity:0;transform:none}
-      5%{opacity:1} 93%{opacity:1} 100%{opacity:0;transform:none} }
+      4%{opacity:1} 95%{opacity:1} 100%{opacity:0;transform:none} }
     .lie-fx.hasshot .lie-orb, .lie-fx.hasshot .lie-ball,
     .lie-fx.hasshot .lie-flash { display:none; }
     .lie-hole { position:absolute; left:50%; top:50%; pointer-events:none;
@@ -115,9 +116,9 @@
       transform-origin:right center; animation-name:lieChargeSide; }
     @keyframes lieChargeSide {
       0%   { opacity:0; transform:scaleX(.55); }
-      22%  { opacity:1; }
-      58%  { opacity:1; transform:scaleX(1.35); }
-      78%  { opacity:0; transform:scaleX(1.6); }
+      15%  { opacity:1; }
+      42%  { opacity:1; transform:scaleX(1.35); }
+      60%  { opacity:0; transform:scaleX(1.6); }
       100% { opacity:0; } }
     .lie-charge .p { background:
       radial-gradient(80% 80% at 50% 50%, rgba(168,85,247,.5),
@@ -125,9 +126,9 @@
       animation-name:lieChargeMerge; }
     @keyframes lieChargeMerge {
       0%   { opacity:0; }
-      45%  { opacity:0; }
-      70%  { opacity:1; }
-      88%  { opacity:.9; }
+      32%  { opacity:0; }
+      52%  { opacity:1; }
+      90%  { opacity:.85; }
       100% { opacity:0; } }
   `;
   document.head.appendChild(style);
@@ -255,9 +256,11 @@
       vid.play().catch(() => {});
     }
     card.appendChild(fx);
-    // Blender shot: hole lands on the detonation at ~2.2s (BLENDER_BRIEF.md).
-    const holeAt = !clipUrl ? 950 : clip.kind === "shot" ? 2200 : 2510;
-    const doneAt = !clipUrl ? 1550 : clip.kind === "shot" ? 2900 : 3150;
+    // Matched to the scene audio: incantation ends ~2.2s, the orb travels
+    // ~2s, impact at 4.2s. Same in every mode; the legacy clip simply plays
+    // during the incantation, and the Blender flyby owns 2.2-4.2s.
+    const holeAt = 4200;
+    const doneAt = 4900;
     conjure(holeAt);   // page-wide blue+red merging to purple, ends on impact
     setTimeout(() => {
       playSound("impact", 0.8);
