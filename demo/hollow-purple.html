@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hollow Purple</title>
+<style>
+  :root{
+    --bg:#0d0b12; --card:#1b1622; --line:#2e2740; --ink:#e9e5f2; --dim:#9a92b0;
+    --blue:#38bdf8; --red:#ff2d3d; --purple:#a855f7;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);min-height:100vh;
+    font:15px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+    display:flex;flex-direction:column;align-items:center;padding:40px 20px 90px}
+  h1{font-size:19px;margin:0 0 6px;letter-spacing:-.01em}
+  p.sub{color:var(--dim);margin:0 0 26px;font-size:14px}
+
+  /* ---- the post ---- */
+  .stage{position:relative;width:100%;max-width:560px}
+  .post{background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:18px;position:relative;overflow:hidden}
+  .who{display:flex;gap:11px;align-items:center;margin-bottom:12px}
+  .pfp{width:42px;height:42px;border-radius:50%;flex:none;
+    background:linear-gradient(135deg,#4b3f6b,#7c5cbf)}
+  .who b{display:block;font-size:14px}
+  .who span{color:var(--dim);font-size:12.5px}
+  .body{font-size:14.5px;white-space:pre-wrap}
+  .meta{margin-top:14px;padding-top:11px;border-top:1px solid var(--line);
+    color:var(--dim);font-size:12.5px}
+
+  /* Phase 4: shred the post along the beam, then collapse its height. */
+  .post.dissolving{filter:url(#shred);animation:shred .78s ease-in forwards}
+  @keyframes shred{
+    0%{opacity:1;transform:translateX(0) scaleY(1)}
+    55%{opacity:.55;transform:translateX(9px) scaleY(.99)}
+    100%{opacity:0;transform:translateX(46px) scaleY(.93)}
+  }
+  .stage.collapsing{animation:collapse .42s .62s ease-in forwards}
+  @keyframes collapse{to{max-height:46px;margin-bottom:0}}
+
+  /* ---- effect layer ---- */
+  .fx{position:absolute;inset:0;pointer-events:none;overflow:visible;
+    display:none;z-index:5}
+  .fx.on{display:block}
+
+  /* Both orbs are anchored to the post's centre and travel inward via
+     translateX, so they always meet in the middle of whatever they are
+     nuking -- an earlier version mixed vw and right:50% and converged on the
+     viewport centre instead, which drifts on wide screens. */
+  .orb{position:absolute;top:50%;left:50%;width:34px;height:34px;
+    margin:-17px 0 0 -17px;border-radius:50%;opacity:0}
+  .orb.blue{
+    background:radial-gradient(circle at 35% 35%,#fff,var(--blue) 42%,#0b4a7a 100%);
+    box-shadow:0 0 26px 10px rgba(56,189,248,.75);
+    animation:inL .52s cubic-bezier(.45,0,.85,.45) forwards}
+  .orb.red{
+    background:radial-gradient(circle at 35% 35%,#fff,var(--red) 42%,#6d0713 100%);
+    box-shadow:0 0 26px 10px rgba(255,45,61,.7);
+    animation:inR .52s cubic-bezier(.45,0,.85,.45) forwards}
+  /* They stop just short of touching; the flash covers the last few pixels. */
+  @keyframes inL{
+    0%{opacity:0;transform:translateX(-300px) scale(.35)}
+    20%{opacity:1}
+    100%{opacity:1;transform:translateX(-15px) scale(1.2)}
+  }
+  @keyframes inR{
+    0%{opacity:0;transform:translateX(300px) scale(.35)}
+    20%{opacity:1}
+    100%{opacity:1;transform:translateX(15px) scale(1.2)}
+  }
+
+  /* Collision flash. */
+  .flash{position:absolute;left:50%;top:50%;width:10px;height:10px;
+    margin:-5px 0 0 -5px;border-radius:50%;background:#fff;opacity:0;
+    animation:flash .3s .5s ease-out forwards}
+  @keyframes flash{
+    0%{opacity:0;transform:scale(.4)}
+    35%{opacity:1;transform:scale(7)}
+    100%{opacity:0;transform:scale(15)}
+  }
+
+  /* The lance: a hot white core inside a purple corona, driven left→right. */
+  .beam{position:absolute;left:50%;top:50%;height:26px;width:0;margin-top:-13px;
+    border-radius:13px;opacity:0;
+    background:linear-gradient(90deg,
+      rgba(168,85,247,0) 0%, rgba(168,85,247,.85) 12%,
+      #fff 46%, #f5e9ff 54%, rgba(168,85,247,.85) 88%, rgba(168,85,247,0) 100%);
+    box-shadow:0 0 34px 14px rgba(168,85,247,.72),
+               0 0 90px 34px rgba(124,58,237,.42);
+    animation:lance .55s .62s cubic-bezier(.2,.7,.3,1) forwards}
+  @keyframes lance{
+    0%{opacity:0;width:0;left:50%;transform:translateX(-50%) scaleY(.25)}
+    18%{opacity:1;transform:translateX(-50%) scaleY(1)}
+    55%{opacity:1;width:150%;left:50%;transform:translateX(-50%) scaleY(1)}
+    100%{opacity:0;width:190%;left:112%;transform:translateX(-50%) scaleY(.6)}
+  }
+
+  /* Ring shockwave at the moment of impact. */
+  .ring{position:absolute;left:50%;top:50%;width:40px;height:40px;
+    margin:-20px 0 0 -20px;border-radius:50%;opacity:0;
+    border:2px solid rgba(196,142,255,.9);
+    animation:ring .5s .66s ease-out forwards}
+  @keyframes ring{
+    0%{opacity:.95;transform:scale(.3)}
+    100%{opacity:0;transform:scale(6)}
+  }
+
+  /* ---- tombstone ---- */
+  .stone{display:none;align-items:center;gap:10px;padding:11px 15px;
+    border:1px solid #3b2d55;border-radius:10px;background:#170f24;
+    color:var(--dim);font-size:13.5px}
+  .stone.on{display:flex;animation:fadein .3s ease-out}
+  @keyframes fadein{from{opacity:0;transform:translateY(-5px)}to{opacity:1}}
+  .stone .dot{width:7px;height:7px;border-radius:50%;background:var(--purple);
+    box-shadow:0 0 9px 2px rgba(168,85,247,.85);flex:none}
+  .stone b{color:#c9a6ff;font-weight:600}
+  .stone .score{margin-left:auto;font-variant-numeric:tabular-nums;
+    color:#7d7395;font-size:12.5px}
+  .stone a{color:var(--dim);text-decoration:underline;cursor:pointer;font-size:12.5px}
+  .stone a:hover{color:var(--ink)}
+
+  /* ---- controls ---- */
+  .ctl{margin-top:30px;display:flex;gap:9px;flex-wrap:wrap;justify-content:center}
+  button{padding:10px 20px;border:1px solid var(--line);border-radius:8px;
+    background:var(--card);color:var(--ink);font-size:14px;cursor:pointer}
+  button.p{background:var(--purple);border-color:var(--purple);color:#fff;font-weight:600}
+  button:hover{border-color:var(--dim)}
+  .note{color:var(--dim);font-size:12.5px;margin-top:22px;max-width:560px;
+    text-align:center;line-height:1.7}
+</style>
+</head>
+<body>
+  <h1>Hollow Purple</h1>
+  <p class="sub">Blue + Red &rarr; collision &rarr; pierce &rarr; disintegrate</p>
+
+  <!-- feTurbulence displaces the post's pixels; animating `scale` shreds it. -->
+  <svg width="0" height="0" style="position:absolute">
+    <filter id="shred" x="-25%" y="-25%" width="150%" height="150%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.014 0.045"
+                    numOctaves="3" seed="7" result="noise"/>
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="0"
+                         xChannelSelector="R" yChannelSelector="G">
+        <animate attributeName="scale" from="0" to="105" dur="0.78s"
+                 begin="indefinite" fill="freeze" id="shredAnim"/>
+      </feDisplacementMap>
+    </filter>
+  </svg>
+
+  <div class="stage" id="stage">
+    <div class="post" id="post">
+      <div class="who">
+        <div class="pfp"></div>
+        <div><b>Chad Vanderhorn</b><span>Founder &amp; CEO | Serial Entrepreneur | 3x Exit</span></div>
+      </div>
+      <div class="body">I rejected a candidate for a typo in his resume.
+
+Then I hired him.
+
+Here's why.
+
+He looked me dead in the eye and said one sentence that changed everything:
+
+"I'd rather fix a typo than fake perfection."
+
+Today, he's my VP of Engineering.
+
+Agree? 👇</div>
+      <div class="meta">1,247 reactions &middot; 389 comments</div>
+    </div>
+
+    <div class="fx" id="fx">
+      <div class="orb blue"></div>
+      <div class="orb red"></div>
+      <div class="flash"></div>
+      <div class="ring"></div>
+      <div class="beam"></div>
+    </div>
+  </div>
+
+  <div class="stage" style="margin-top:10px">
+    <div class="stone" id="stone">
+      <span class="dot"></span>
+      <span>Nuked &mdash; <b>engagement bait</b></span>
+      <span class="score">0.99</span>
+      <a onclick="reset()">show anyway</a>
+    </div>
+  </div>
+
+  <div class="ctl">
+    <button class="p" onclick="fire()">Hollow Purple</button>
+    <button onclick="reset()">Reset</button>
+  </div>
+
+  <p class="note">
+    Total run 1.4s. The post is shredded with an SVG turbulence displacement,
+    not just faded &mdash; it comes apart along the beam. Timings live in the
+    CSS keyframes; the disintegration strength is the <code>scale</code> on
+    <code>#shredAnim</code>.
+  </p>
+
+<script>
+const post  = document.getElementById('post');
+const fx    = document.getElementById('fx');
+const stage = document.getElementById('stage');
+const stone = document.getElementById('stone');
+const anim  = document.getElementById('shredAnim');
+
+// The effect layer is rebuilt from this markup on every run. Re-inserting the
+// nodes is what makes the CSS keyframes restart -- toggling a class alone
+// leaves finished animations finished.
+const FX_HTML = fx.innerHTML;
+let timers = [];
+
+function fire(){
+  reset();
+  fx.innerHTML = FX_HTML;   // fresh nodes => animations run from frame 0
+  fx.classList.add('on');
+
+  // Beat 4 lands as the lance passes through, not after it.
+  timers.push(setTimeout(() => {
+    anim.beginElement();
+    post.classList.add('dissolving');
+    stage.classList.add('collapsing');
+  }, 700));
+
+  timers.push(setTimeout(() => {
+    post.style.display = 'none';
+    fx.classList.remove('on');
+    stone.classList.add('on');
+  }, 1400));
+}
+
+function reset(){
+  timers.forEach(clearTimeout);
+  timers = [];
+  stone.classList.remove('on');
+  post.style.display = '';
+  post.classList.remove('dissolving');
+  stage.classList.remove('collapsing');
+  fx.classList.remove('on');
+  fx.innerHTML = '';
+  // Rewind the SVG displacement, which is driven by SMIL rather than CSS and
+  // would otherwise stay frozen at full shred.
+  try { anim.endElement(); } catch (e) {}
+  document.querySelector('#shred feDisplacementMap').setAttribute('scale', '0');
+}
+</script>
+</body>
+</html>
