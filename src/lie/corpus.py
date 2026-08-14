@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 
 import ftfy
 
@@ -59,6 +59,13 @@ class Post:
     hashtag_count: int = 0
     char_count: int = 0
 
+    # Attached media, recorded for labeling context only. The classifier is
+    # text-only (a pasted post has no image), so these never become model
+    # features -- but a labeler judging "does this post say anything" needs to
+    # know when the substance is in an attached chart or screenshot.
+    image_urls: list[str] = field(default_factory=list)
+    image_alts: list[str] = field(default_factory=list)
+
     def to_dict(self) -> dict:
         return asdict(self)
 
@@ -75,7 +82,13 @@ def _fold_styled(text: str) -> str:
     return "".join(out)
 
 
-def normalize(raw: str, post_id: str, source: str) -> Post | None:
+def normalize(
+    raw: str,
+    post_id: str,
+    source: str,
+    image_urls: list[str] | None = None,
+    image_alts: list[str] | None = None,
+) -> Post | None:
     """Repair encoding damage and extract structural features.
 
     Returns None for posts too short to carry signal.
@@ -119,6 +132,8 @@ def normalize(raw: str, post_id: str, source: str) -> Post | None:
         em_dash_count=folded.count("—"),
         hashtag_count=folded.count("#"),
         char_count=len(folded),
+        image_urls=list(image_urls or []),
+        image_alts=list(image_alts or []),
     )
 
 

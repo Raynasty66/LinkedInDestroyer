@@ -31,24 +31,29 @@ from .corpus import normalize
 
 PROFILE_DIR = Path("data/browser")
 
-# LinkedIn migrated off CSS-class-based markup to a component system keyed on
-# data-view-name. The legacy selectors below all return 0 on the current site
-# and are kept only as a fallback for older//A-B-tested layouts.
+# LinkedIn's feed markup is a moving target: CSS-class components, then a
+# data-view-name system (verified live 2026-08-13), then -- one day later --
+# hashed class names with data-testid/componentkey hooks (verified live
+# 2026-08-14). All observed generations are kept as fallback tiers, newest
+# first, because the A/B assignment can flip between runs.
 #
-# Verified against the live feed:
-#   feed-full-update  the whole post card
-#   feed-commentary   the post body text
-#   feed-actor        the author line
+# Current generation:
+#   [data-testid='mainFeed']              the feed list
+#   [role='listitem'] + componentkey      one post card
+#   [data-testid='expandable-text-box']   the post body text
+#   [data-testid='expandable-text-button'] the '...more' expander
 POST_SELECTORS = (
-    "[data-view-name='feed-full-update']",
-    "div.feed-shared-update-v2",           # legacy
-    "div[data-urn*='activity']",           # legacy
-    "article",                             # legacy
+    "[data-testid='mainFeed'] [role='listitem']",
+    "[data-view-name='feed-full-update']",  # 2026-08-13 generation
+    "div.feed-shared-update-v2",            # legacy
+    "div[data-urn*='activity']",            # legacy
+    "article",                              # legacy
 )
 TEXT_SELECTORS = (
-    "[data-view-name='feed-commentary']",
-    "div.update-components-text",          # legacy
-    "span.break-words",                    # legacy
+    "[data-testid='expandable-text-box']",
+    "[data-view-name='feed-commentary']",   # 2026-08-13 generation
+    "div.update-components-text",           # legacy
+    "span.break-words",                     # legacy
 )
 
 
@@ -68,13 +73,16 @@ def _expand(page) -> None:
     try:
         page.evaluate(
             """() => {
-                const hit = [...document.querySelectorAll('button, span[role="button"]')]
-                  .filter(b => {
-                    const t = (b.innerText || '').trim().toLowerCase();
-                    return t === '…more' || t === '...more' || t === 'see more' ||
-                           t.endsWith('more') && t.length < 12;
-                  });
-                hit.slice(0, 30).forEach(b => { try { b.click(); } catch (e) {} });
+                const hit = [
+                  ...document.querySelectorAll("[data-testid='expandable-text-button']"),
+                  ...[...document.querySelectorAll('button, span[role="button"]')]
+                    .filter(b => {
+                      const t = (b.innerText || '').trim().toLowerCase();
+                      return t === '…more' || t === '...more' || t === '… more' ||
+                             t === 'see more' || t.endsWith('more') && t.length < 12;
+                    }),
+                ];
+                hit.slice(0, 40).forEach(b => { try { b.click(); } catch (e) {} });
                 return hit.length;
             }"""
         )
@@ -83,47 +91,74 @@ def _expand(page) -> None:
         pass
 
 
-def _harvest(page) -> list[str]:
-    """Pull post text out of whatever the current DOM looks like.
+def _harvest(page) -> list[dict]:
+    """Pull post text (and attached image URLs) out of the current DOM.
 
-    Tries the text component directly first. On the live feed there are more
-    commentary nodes than post cards -- reposts nest a second commentary
-    inside the outer card -- so going direct picks up quoted content that a
-    card-first walk would flatten into its parent.
+    Returns [{"text": str, "image_urls": [...], "image_alts": [...]}, ...].
+
+    Walks the text components directly -- on the live feed there are more
+    commentary nodes than post cards (reposts nest a second commentary inside
+    the outer card) so going direct picks up quoted content that a card-first
+    walk would flatten into its parent. Each commentary then climbs to its
+    enclosing card to find attached media, skipping avatars, reaction icons,
+    and anything living in the comment section. Feed images live on
+    media.licdn.com as feedshare-* renditions; avatars are profile-* and
+    company-logo-* renditions, which is what the URL filter keys on.
+
+    Done in one JS pass: a Python loop over dozens of nodes x images would
+    round-trip the CDP connection enough to visibly slow the scroll cadence.
     """
-    found: list[str] = []
-
-    for text_sel in TEXT_SELECTORS:
-        nodes = page.locator(text_sel)
-        count = nodes.count()
-        if count == 0:
-            continue
-        for i in range(count):
-            try:
-                text = nodes.nth(i).inner_text(timeout=800).strip()
-            except Exception:
-                continue
-            if text:
-                found.append(text)
-        if found:
-            return found
-
-    # Nothing matched a text component; fall back to whole-card text.
-    for post_sel in POST_SELECTORS:
-        cards = page.locator(post_sel)
-        if cards.count() == 0:
-            continue
-        for i in range(cards.count()):
-            try:
-                text = cards.nth(i).inner_text(timeout=800).strip()
-            except Exception:
-                continue
-            if text:
-                found.append(text)
-        if found:
-            return found
-
-    return []
+    try:
+        rows = page.evaluate(
+            """(sels) => {
+                const [textSels, cardSels] = sels;
+                let nodes = [];
+                for (const sel of textSels) {
+                    nodes = [...document.querySelectorAll(sel)];
+                    if (nodes.length) break;
+                }
+                // No text component matched; fall back to whole-card text.
+                if (!nodes.length) {
+                    for (const sel of cardSels) {
+                        nodes = [...document.querySelectorAll(sel)];
+                        if (nodes.length) break;
+                    }
+                }
+                const cardOf = n => {
+                    const li = n.closest("[role='listitem']");
+                    if (li) return li;
+                    for (const sel of cardSels) {
+                        const c = n.closest(sel);
+                        if (c) return c;
+                    }
+                    return n;
+                };
+                return nodes.map(n => {
+                    const text = (n.innerText || '').trim();
+                    const urls = [], alts = [];
+                    for (const img of cardOf(n).querySelectorAll('img')) {
+                        const src = img.currentSrc || img.src || '';
+                        if (!src.startsWith('http')) continue;
+                        // Avatars (post header, comments, reactions) and UI chrome.
+                        if (img.closest("[data-view-name='feed-actor']")) continue;
+                        if (img.closest("[data-view-name='comment']")) continue;
+                        if (/profile-(displayphoto|framedphoto)|reactions-icons|company-logo|\\.svg($|\\?)/.test(src)) continue;
+                        // Anything rendered tiny is an icon, not an attachment.
+                        if (img.width && img.width < 100) continue;
+                        if (urls.includes(src)) continue;
+                        urls.push(src);
+                        const alt = (img.alt || '').trim();
+                        alts.push(['No alternative text description for this image',
+                                   'View image'].includes(alt) ? '' : alt);
+                    }
+                    return {text, image_urls: urls, image_alts: alts};
+                }).filter(r => r.text);
+            }""",
+            [list(TEXT_SELECTORS), list(POST_SELECTORS)],
+        )
+        return rows or []
+    except Exception:
+        return []
 
 
 def collect_linkedin(out_path: Path, target: int = 300, headless: bool = False) -> int:
@@ -172,6 +207,10 @@ def collect_linkedin(out_path: Path, target: int = 300, headless: bool = False) 
         fh = out_path.open("a", encoding="utf-8")
         new = 0
         stale_rounds = 0
+        # Ids are stamped with the run start time. An earlier scheme numbered
+        # posts by len(seen), which restarts across runs and silently handed
+        # the same id to different posts.
+        run_tag = time.strftime("%y%m%d%H%M%S")
 
         # LinkedIn virtualizes the feed: off-screen posts are removed from the
         # DOM as you scroll, and new ones lazy-load only once you approach the
@@ -184,12 +223,19 @@ def collect_linkedin(out_path: Path, target: int = 300, headless: bool = False) 
                 _expand(page)
                 before = new
 
-                for raw in _harvest(page):
+                for row in _harvest(page):
+                    raw = row["text"]
                     key = raw[:200].lower()
                     if key in seen:
                         continue
                     seen.add(key)
-                    post = normalize(raw, f"feed:{len(seen)}", "linkedin_feed")
+                    post = normalize(
+                        raw,
+                        f"feed:{run_tag}:{new + 1}",
+                        "linkedin_feed",
+                        image_urls=row.get("image_urls"),
+                        image_alts=row.get("image_alts"),
+                    )
                     if post is None:
                         continue
                     fh.write(json.dumps(post.to_dict(), ensure_ascii=False) + "\n")
