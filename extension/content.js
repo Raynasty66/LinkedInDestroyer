@@ -35,23 +35,16 @@
       background:rgba(8,4,16,.82); animation:lieDim 4.6s ease forwards; }
     @keyframes lieDim { 0%{opacity:0} 12%{opacity:1} 82%{opacity:1}
                         100%{opacity:0} }
-    .lie-orb { position:absolute; top:50%; left:50%; width:30px; height:30px;
-      margin:-15px 0 0 -15px; border-radius:50%; opacity:0; }
-    .lie-orb.b { background:radial-gradient(circle at 35% 35%,#fff,#38bdf8 42%,#0b4a7a 100%);
-      box-shadow:0 0 22px 9px rgba(56,189,248,.75);
-      animation:lieInL 1.9s cubic-bezier(.45,0,.85,.45) forwards; }
-    .lie-orb.r { background:radial-gradient(circle at 35% 35%,#fff,#ff2d3d 42%,#6d0713 100%);
-      box-shadow:0 0 22px 9px rgba(255,45,61,.7);
-      animation:lieInR 1.9s cubic-bezier(.45,0,.85,.45) forwards; }
-    @keyframes lieInL { 0%{opacity:0;transform:translateX(-260px) scale(.35)}
-      20%{opacity:1} 100%{opacity:1;transform:translateX(-14px) scale(1.15)} }
-    @keyframes lieInR { 0%{opacity:0;transform:translateX(260px) scale(.35)}
-      20%{opacity:1} 100%{opacity:1;transform:translateX(14px) scale(1.15)} }
-    .lie-flash { position:absolute; left:50%; top:50%; width:10px; height:10px;
-      margin:-5px 0 0 -5px; border-radius:50%; background:#fff; opacity:0;
-      animation:lieFlash .3s 2s ease-out forwards; }
-    @keyframes lieFlash { 0%{opacity:0;transform:scale(.4)}
-      35%{opacity:1;transform:scale(6)} 100%{opacity:0;transform:scale(13)} }
+    /* While the whoosh sound soars, the orb is still BEHIND the viewer:
+       nothing on screen but its light rising up from the bottom edge,
+       brighter and brighter, until the strike. */
+    .lie-loom { position:fixed; inset:0; pointer-events:none;
+      z-index:2147482000; opacity:0; background:
+      radial-gradient(120% 95% at 50% 120%, rgba(233,213,255,.9),
+        rgba(168,85,247,.55) 42%, rgba(124,58,237,.25) 62%,
+        rgba(124,58,237,0) 75%);
+      animation:lieLoom 1.2s ease-in forwards; }
+    @keyframes lieLoom { 0%{opacity:0} 55%{opacity:.5} 100%{opacity:1} }
     /* The travel: the orb lives on the PAGE, not in the post. It blows in
        past the viewer's shoulder -- screen-filling, motion-blurred -- then
        shrinks with true 1/z perspective as it homes onto the slop post.
@@ -69,6 +62,12 @@
         #a855f7 62%, #6d28d9 100%);
       box-shadow:0 0 70px 35px rgba(168,85,247,.9),
                  0 0 190px 95px rgba(124,58,237,.5); }
+    /* When the sprite (hollow-orb.png) is present it replaces the gradient:
+       the churning energy ball itself, slowly rolling as it flies. */
+    .lie-comet .o.art { background:none; box-shadow:none; border-radius:0;
+      animation:lieSpin 1.4s linear infinite; }
+    .lie-comet .o.art img { width:100%; height:100%; display:block; }
+    @keyframes lieSpin { to { transform:rotate(360deg); } }
     .lie-boom { position:fixed; pointer-events:none; z-index:2147482001;
       width:120px; height:120px; margin:-60px 0 0 -60px; border-radius:50%;
       background:radial-gradient(circle, #fff 18%, #d8b4fe 45%,
@@ -142,6 +141,14 @@
   loadSound("conjure", ["hollow-sound.mp3", "hollow-sound.ogg"], 0);
   loadSound("impact", ["hollow-impact.mp3", "hollow-impact.ogg"], 0);
 
+  // The orb's face: a churning Hollow Purple energy-ball sprite. Ships
+  // outside the repo like the sounds; the CSS gradient stands in if absent.
+  let orbArt = null;
+  fetch(chrome.runtime.getURL("hollow-orb.png"))
+    .then((r) => (r.ok ? r.blob() : Promise.reject()))
+    .then((b) => { orbArt = URL.createObjectURL(b); })
+    .catch(() => {});
+
   function playSound(slot, volume) {
     if (!sounds[slot]) return;
     const a = new Audio(sounds[slot]);
@@ -158,6 +165,13 @@
     const el = document.createElement("div");
     el.className = "lie-comet";
     el.innerHTML = '<div class="t"></div><div class="o"></div>';
+    if (orbArt) {
+      const o = el.lastChild;
+      o.className = "o art";
+      const img = document.createElement("img");
+      img.src = orbArt;
+      o.appendChild(img);
+    }
     document.body.appendChild(el);
     const trail = el.firstChild;
     const r0 = card.getBoundingClientRect();
@@ -261,17 +275,27 @@
     card.style.position = "relative";
     const fx = document.createElement("div");
     fx.className = "lie-fx";
-    fx.innerHTML =
-      '<div class="lie-orb b"></div><div class="lie-orb r"></div>' +
-      '<div class="lie-flash"></div>';
     card.appendChild(fx);
-    // Matched to the scene audio: incantation ends ~2.2s, the orb travels
-    // ~2s past the viewer and away to the post, impact at 4.2s.
-    const flyAt = 2200;
+    // Matched to the scene audio: incantation ends ~2.2s. Then the orb
+    // soars BEHIND the viewer (only its light rising from the bottom of
+    // the screen) while the whoosh plays, and at 3.4s it rips past and
+    // slams into the post in under a second. Impact at 4.2s.
+    const loomAt = 2200;
+    const flyAt = 3400;
     const holeAt = 4200;
     const doneAt = 4900;
     conjure(holeAt);   // page-wide blue+red merging to purple, ends on impact
-    setTimeout(() => flyby(card, holeAt - flyAt), flyAt);
+    let loom = null;
+    setTimeout(() => {
+      loom = document.createElement("div");
+      loom.className = "lie-loom";
+      loom.style.animationDuration = flyAt - loomAt + "ms";
+      document.body.appendChild(loom);
+    }, loomAt);
+    setTimeout(() => {
+      if (loom) loom.remove();
+      flyby(card, holeAt - flyAt);
+    }, flyAt);
     setTimeout(() => {
       playSound("impact", 0.8);
       hole(card, key, v);

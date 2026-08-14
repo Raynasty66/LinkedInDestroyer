@@ -9,6 +9,7 @@ extension/*.mp4
 extension/*.webm
 extension/*.mp3
 extension/*.ogg
+extension/hollow-orb.png
 evals/
 .env
 __pycache__/

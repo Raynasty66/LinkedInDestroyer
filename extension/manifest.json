@@ -16,7 +16,7 @@
   ],
   "web_accessible_resources": [
     {
-      "resources": ["*.mp3", "*.ogg"],
+      "resources": ["*.mp3", "*.ogg", "hollow-orb.png"],
       "matches": ["https://www.linkedin.com/*"]
     }
   ]
