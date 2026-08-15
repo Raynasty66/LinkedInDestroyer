@@ -6,6 +6,7 @@
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
   },
   "description": "Hollow-purples LinkedIn slop as you scroll. The model runs entirely inside the extension; nothing leaves your machine.",
+  "icons": { "16": "icon16.png", "48": "icon48.png", "128": "icon128.png" },
   "background": { "service_worker": "background.js" },
   "content_scripts": [
     {
