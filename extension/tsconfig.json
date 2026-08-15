@@ -10,5 +10,5 @@
     "rootDir": "src",
     "outDir": "."
   },
-  "files": ["src/ort.d.ts", "src/background.ts", "src/content.ts"]
+  "files": ["src/content.ts"]
 }

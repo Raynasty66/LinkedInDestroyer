@@ -4,38 +4,35 @@ A Chrome extension that hollow-purples LinkedIn slop as you scroll — no
 server, no API, nothing a post says ever leaves your machine. A condemned
 post gets the charge-up, the shot, and a hole blown straight through it.
 
-**Two versions in one file** — the `MODE` constant in `content.js` picks
-who pulls the trigger:
+**This version is kill-list only**: it destroys any post that mentions
+AI, A.I., YC, Y Combinator, Claude, GPT, OpenAI, Anthropic, LLM, agentic,
+Copilot, or Gemini (the `KILL` list in `extension/src/content.ts` — edit
+to taste). Plain regexes, no model. Each destroyed card carries the
+matched rule as a `data-lie-verdict` attribute.
 
-- `"killwords"` (default): destroys any post that mentions AI, A.I., YC,
-  Y Combinator, Claude, GPT, OpenAI, Anthropic, LLM, agentic, Copilot, or
-  Gemini (the kill list next to it — edit to taste). Nothing else is
-  touched.
-- `"model"`: the normal trained weights also destroy — a classifier scores
-  every post on six axes (`milestone`, `helpful_info`, `commercial_pitch`,
-  `empty_content`, `engagement_bait`, `fabricated_story`) and slop
-  verdicts fire the sequence.
-
-In both modes the model stamps its opinion on every card as
-`data-lie-verdict`.
+The trained-classifier variant — a MiniLM + logistic-heads model that
+scores every post on six slop axes and destroys on its own verdicts —
+is preserved on the **`model-scoring`** branch.
 
 ## Install the extension
 
 1. Open `chrome://extensions`, enable **Developer mode** (top right).
 2. **Load unpacked** → pick the `extension/` folder.
-3. Browse LinkedIn. Slop is blown apart the moment it scrolls into view.
-   First score takes a few seconds while the model loads. Every scored post
-   carries a `data-lie-verdict` attribute if you want to inspect decisions.
+3. Browse LinkedIn. A kill-word post is blown apart the moment it scrolls
+   into view.
 
-`extension/` is fully self-contained: the MiniLM encoder as ONNX
-(`model/encoder.onnx`, built by `lie export`), the tokenizer and logistic
-heads in `background.js`, and the feed scanner and full effect in
-`content.js`. The whole sequence — the page-wide blue/red conjuring, the
+`extension/` is fully self-contained: the feed scanner, kill list, and
+full effect all live in `content.js` (compiled from `src/content.ts`
+via `npm run build`). The whole sequence — the page-wide blue/red conjuring, the
 orb flying past your shoulder into the post, the hole — is CSS and a small
 rAF loop; no video footage. Optional `hollow-sound.mp3` / `hollow-impact.mp3`
 in `extension/` add the conjuring and blast audio (silent if absent).
 
 ## Rebuild the model (five commands)
+
+The training pipeline below feeds the extension on the `model-scoring`
+branch (`lie export` writes into its `extension/model/`); this branch's
+extension does not use it.
 
 Requires Python 3.10+ and [uv](https://docs.astral.sh/uv/getting-started/installation/).
 Each step is one file in `src/lie/`:

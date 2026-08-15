@@ -4,11 +4,11 @@
 //
 //   1. Every 1.2 seconds, the SCANNER (bottom of this file) reads the text
 //      of each post on screen.
-//   2. Each post's text is judged. Who condemns a post depends on MODE
-//      (one constant, further down): "killwords" destroys only posts
-//      mentioning AI, YC, Claude, GPT and friends; "model" also lets the
-//      trained model's slop verdicts destroy. The model scores every
-//      post either way. Nothing ever leaves your machine.
+//   2. Each post's text is checked against THE KILL LIST ("deciding what
+//      dies", further down): any post mentioning AI, YC, Claude, GPT and
+//      friends is condemned on the spot. That is the whole judgment --
+//      plain regexes, no model, nothing ever leaves your machine.
+//      (A trained-classifier variant lives on the model-scoring branch.)
 //   3. A condemned post that is on screen gets THE SHOW (middle of this
 //      file), a 4.2-second sequence timed to the Gojo audio:
 //
@@ -39,21 +39,6 @@
     startX: number;
     startY: number;
     maxScale: number;
-  }
-
-  // A decision about one post. The model's verdicts carry slop/label/score;
-  // kill-list verdicts add kill:true, which condemns in both modes.
-  interface PostVerdict {
-    slop: boolean;
-    label: string;
-    score: number;
-    kill?: boolean;
-  }
-
-  interface ScoreReply {
-    ok: boolean;
-    error?: string;
-    verdicts: Record<string, PostVerdict>;
   }
 
   // The hole artwork: a hand-drawn SVG (source: src/lie/fx.py) packed into
@@ -662,15 +647,8 @@
   // DECIDING WHAT DIES.
   // ------------------------------------------------------------------
 
-  // WHO PULLS THE TRIGGER -- flip this one word to switch versions:
-  //   "killwords"  only the KILL list below destroys (AI, YC, Claude...)
-  //   "model"      the trained model's slop verdicts destroy too
-  // Either way the model scores every post and stamps its opinion on the
-  // card as data-lie-verdict (right-click a post > Inspect to see it).
-  const MODE: "killwords" | "model" = "killwords";
-
-  // THE KILL LIST: any post mentioning one of these is destroyed on
-  // sight, in both modes. Add or remove lines to taste.
+  // THE KILL LIST is the entire judgment: any post mentioning one of
+  // these is destroyed on sight. Add or remove lines to taste.
   const KILL: Array<{ pattern: RegExp; label: string }> = [
     { pattern: /\bA\.?I\.?\b/, label: "says AI" },
     { pattern: /y\s*combinator|\bYC\b/i, label: "Y Combinator" },
@@ -687,11 +665,9 @@
   // A post is identified by its first 200 characters (its "key"). LinkedIn
   // constantly destroys and re-creates card elements as you scroll; the
   // key is how the same post keeps one verdict and one show forever.
-  const verdicts = new Map<string, PostVerdict>();  // key -> the decision
-  const asked = new Set<string>();     // keys already sent to the model
+  const condemned = new Map<string, string>();  // key -> the kill label
   const animated = new Set<string>();  // keys that already had their show
-  let firing = false;   // one spectacle at a time; the next slop post waits
-  let scorerWasDown = false;
+  let firing = false;   // one spectacle at a time; the next doomed post waits
 
   // Walks up from a text node to the post card that contains it.
   const cardOf = (textNode: HTMLElement): HTMLElement | null => {
@@ -771,18 +747,16 @@
   }
 
   // ------------------------------------------------------------------
-  // THE SCANNER. scan() walks every post currently in the page: known
-  // verdicts are applied (and condemned posts nuked), unknown posts are
-  // collected. tick() runs it every 1.2 seconds and ships the unknowns
-  // to the model in background.ts.
+  // THE SCANNER. scan() walks every post currently in the page, checks
+  // each one against the kill list, and nukes what matches. tick() runs
+  // it every 1.2 seconds.
   // ------------------------------------------------------------------
-  function scan(): Array<{ key: string; text: string }> {
+  function scan(): void {
     let textNodes: HTMLElement[] = [];
     for (const selector of POST_TEXT_SELECTORS) {
       textNodes = [...document.querySelectorAll<HTMLElement>(selector)];
       if (textNodes.length) break;
     }
-    const unscored: Array<{ key: string; text: string }> = [];
     for (const textNode of textNodes) {
       // The shatter pieces are clones of real posts -- never mistake
       // flying wreckage for a post and nuke it again.
@@ -793,29 +767,22 @@
       const card = cardOf(textNode);
       if (!card) continue;
 
-      let verdict = verdicts.get(key);
-      if (!verdict) {
+      let label = condemned.get(key);
+      if (label === undefined) {
         for (const rule of KILL) {
           if (rule.pattern.test(text)) {
-            verdict = { slop: true, kill: true, label: rule.label, score: 1 };
-            verdicts.set(key, verdict);
+            label = rule.label;
+            condemned.set(key, label);
             break;
           }
         }
       }
-      if (verdict) {
-        // Stamp the decision on the card, visible in DevTools.
-        card.dataset.lieVerdict = verdict.slop
-          ? verdict.label + " " + verdict.score.toFixed(2) : "keep";
-        const condemned =
-          verdict.kill || (MODE === "model" && verdict.slop);
-        if (condemned) nuke(card, key);
-      } else if (!asked.has(key)) {
-        asked.add(key);
-        unscored.push({ key, text });
+      if (label !== undefined) {
+        // Stamp the reason on the card, visible in DevTools.
+        card.dataset.lieVerdict = label;
+        nuke(card, key);
       }
     }
-    return unscored;
   }
 
   function tick(): void {
@@ -829,40 +796,8 @@
     // whole feed, and that main-thread work is exactly what causes
     // stutter. The feed can wait four seconds.
     if (firing) return;
-    const unscored = scan();
-    document.documentElement.dataset.lieScored = String(verdicts.size);
-    if (!unscored.length) return;
-    try {
-      sendToModel(unscored);
-    } catch (e) {
-      clearInterval(timer);  // context died between the check and the call
-    }
-  }
-
-  function sendToModel(unscored: Array<{ key: string; text: string }>): void {
-    chrome.runtime.sendMessage(
-      { type: "score", items: unscored },
-      (reply: ScoreReply | undefined) => {
-        if (!reply || !reply.ok) {
-          // Model still loading; let these posts be re-asked later.
-          unscored.forEach((item) => asked.delete(item.key));
-          if (!scorerWasDown) {
-            scorerWasDown = true;
-            console.info(
-              "[LinkedInDestroyer] scorer not ready yet (the in-extension " +
-              "model loads on first use; retrying)" +
-              (reply && reply.error ? " -- " + reply.error : "")
-            );
-          }
-          return;
-        }
-        scorerWasDown = false;
-        for (const [key, verdict] of Object.entries(reply.verdicts)) {
-          verdicts.set(key, verdict);
-        }
-        scan();  // apply immediately for anything on screen
-      }
-    );
+    scan();
+    document.documentElement.dataset.lieKilled = String(condemned.size);
   }
 
   const timer = setInterval(tick, 1200);
