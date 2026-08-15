@@ -30,7 +30,7 @@
 (() => {
   if (window.top !== window) return; // main frame only
 
-  const HOLE_URI = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyMDAgMjAwIj4KPHBhdGggZD0iTTE2NiA5NCBMMTUyIDEwOCBMMTU4IDEyNiBMMTQyIDEzMiBMMTQwIDE1MCBMMTIwIDE0NiBMMTEyIDE2MgpMOTYgMTUwIEw4MCAxNTggTDcyIDE0MiBMNTQgMTQyIEw1MiAxMjQgTDM2IDExOCBMNDQgMTAyIEwzMiA4OCBMNDggNzgKTDQ0IDYwIEw2MiA1NiBMNjggNDAgTDg2IDQ4IEw5OCAzNCBMMTEyIDQ2IEwxMzAgMzggTDEzNiA1NCBMMTU0IDU2CkwxNTIgNzQgTDE2OCA4MCBaIiBmaWxsPSIjMDAwIi8+Cjwvc3ZnPg==";
+  const HOLE_URI = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyMDAgMjAwIj4KPHBhdGggZD0iTTE3OCAxMDAgTDE1MCAxMTIgTDE3MyAxNDIgTDEzNiAxMzIgTDE0MCAxNTcgTDExMSAxNDMKTDEwMyAxODIgTDkzIDE2MCBMNzQgMTcxIEw3MyAxMzIgTDQ3IDE0MyBMMjYgMTMwIEw1NSAxMDggTDI4IDk2Ckw1MiA4NiBMMjggNjIgTDYwIDYyIEw1OCAzOCBMODUgNTggTDg4IDE2IEwxMDQgNDIgTDEyMyAyOCBMMTI4IDYxCkwxNTkgNDYgTDE0OSA3NCBMMTcxIDgxIFoiIGZpbGw9IiMwMDAiLz4KPC9zdmc+";
 
   // ------------------------------------------------------------------
   // WHERE TO FIND POSTS. LinkedIn renames its CSS classes constantly, so
@@ -376,11 +376,12 @@
     ).forEach((e) => e.remove());
     src.removeAttribute("data-lie-verdict");
 
-    // Randomized fracture: 6-8 spokes fan out from a jittered impact
-    // point, every polygon vertex sits at its own random radius, and most
-    // sectors crack again partway along -- no two shatters share a single
-    // line. Then real physics: each piece gets a blast impulse (outward
-    // and up) and gravity bends its arc until it leaves the tab.
+    // The pieces are the PUNCHED-OUT MATERIAL: the fracture polygons only
+    // cover the hole's footprint at the card's center, so what flies is
+    // exactly the chunk of post the orb blew out -- the rest of the card
+    // stays where it is, around the new hole. 6-8 spokes fan out from a
+    // jittered impact point, every vertex at its own random radius, and
+    // most sectors crack again partway -- no two shatters are alike.
     const cx = 50 + Math.random() * 24 - 12;
     const cy = 50 + Math.random() * 24 - 12;
     const N = 6 + Math.floor(Math.random() * 3);
@@ -388,8 +389,8 @@
     for (let i = 0; i < N; i++) {
       spokes.push({
         a: ((i + Math.random() * 0.6 - 0.3) / N) * 2 * Math.PI,
-        rIn: 24 + Math.random() * 32,     // vertex radii are per-spoke
-        rOut: 150 + Math.random() * 55,
+        rIn: 14 + Math.random() * 18,     // vertex radii are per-spoke
+        rOut: 40 + Math.random() * 26,    // ...and stop at the hole's rim
       });
     }
     spokes.push(spokes[0]);  // close the fan
@@ -405,11 +406,18 @@
         `width:${w}px;height:${h}px;margin:0;pointer-events:none;`;
       p.appendChild(c);
       wrap.appendChild(p);
+      // Each chunk picks a fate: most take the blast impulse (hurled to
+      // a side or arcing up and over), but some shear clean off and drop
+      // straight down. Gravity finishes every one of them.
       const speed = (slow ? 260 : 520) + Math.random() * (slow ? 380 : 780);
+      let vx = Math.cos(am) * speed + Math.random() * 160 - 80;
+      let vy = Math.sin(am) * speed - 180 - Math.random() * 420;
+      if (Math.random() < 0.3) {
+        vx *= 0.12;                     // straight down, barely drifting
+        vy = 80 + Math.random() * 160;
+      }
       parts.push({
-        el: p, x: 0, y: 0, rot: 0,
-        vx: Math.cos(am) * speed + Math.random() * 160 - 80,
-        vy: Math.sin(am) * speed - 180 - Math.random() * 420,  // blast lifts
+        el: p, x: 0, y: 0, rot: 0, vx, vy,
         w: (Math.random() < 0.5 ? -1 : 1) * (100 + Math.random() * 380),
       });
     };
@@ -418,15 +426,16 @@
       const s1 = spokes[i + 1];
       const am = (s0.a + (i + 1 === N ? s0.a + (2 * Math.PI) / N : s1.a)) / 2;
       const rm = (s0.rIn + s1.rIn) / 2 * (0.85 + Math.random() * 0.6);
+      const ro = (s0.rOut + s1.rOut) / 2 * (0.95 + Math.random() * 0.35);
       if (Math.random() < 0.75) {
         piece(`polygon(${cx}% ${cy}%, ${pt(s0.a, s0.rIn)}, ` +
           `${pt(am, rm)}, ${pt(s1.a, s1.rIn)})`, am, true);
         piece(`polygon(${pt(s0.a, s0.rIn)}, ${pt(am, rm)}, ` +
           `${pt(s1.a, s1.rIn)}, ${pt(s1.a, s1.rOut)}, ` +
-          `${pt(am, 165 + Math.random() * 45)}, ${pt(s0.a, s0.rOut)})`, am);
+          `${pt(am, ro)}, ${pt(s0.a, s0.rOut)})`, am);
       } else {
         piece(`polygon(${cx}% ${cy}%, ${pt(s0.a, s0.rOut)}, ` +
-          `${pt(am, 165 + Math.random() * 45)}, ${pt(s1.a, s1.rOut)})`, am);
+          `${pt(am, ro)}, ${pt(s1.a, s1.rOut)})`, am);
       }
     }
     document.body.appendChild(wrap);
