@@ -93,7 +93,10 @@
        loop in shatter() -- blast impulse out and up, gravity bending every
        arc -- so pieces rain out of the tab. The real post is untouched
        underneath. */
-    .lie-burst { position:absolute; inset:0; z-index:57; pointer-events:none; }
+    /* The wreckage rides the TAB, not the post: a fixed overlay pinned at
+       the card's screen position, above all of LinkedIn's UI, so pieces
+       fly across the entire viewport instead of the post's own column. */
+    .lie-burst { position:fixed; z-index:2147482001; pointer-events:none; }
     .lie-piece { position:absolute; inset:0; background:#fff; overflow:hidden;
       will-change:transform;
       /* drop-shadow hugs the clip-path outline, so each chunk reads as a
@@ -300,6 +303,10 @@
     const view = card.getBoundingClientRect();
     const wrap = document.createElement("div");
     wrap.className = "lie-burst";
+    wrap.style.left = view.left + "px";
+    wrap.style.top = view.top + "px";
+    wrap.style.width = view.width + "px";
+    wrap.style.height = view.height + "px";
     const src = card.cloneNode(true);
     src.querySelectorAll(
       ".lie-fx,.lie-hole,.lie-burst,.lie-shard,.lie-spark,video,iframe"
@@ -359,7 +366,7 @@
           `${pt(am, 165 + Math.random() * 45)}, ${pt(s1.a, s1.rOut)})`, am);
       }
     }
-    card.appendChild(wrap);
+    document.body.appendChild(wrap);
 
     const G = 2600;                   // px/s^2 -- gravity does the ending
     const deadline = performance.now() + 3200;
