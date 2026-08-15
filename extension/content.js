@@ -10,7 +10,7 @@
 (() => {
   if (window.top !== window) return; // main frame only
 
-  const HOLE_URI = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyMDAgMjAwIj4KPHBhdGggZD0iTTE1NiAxMDAgTDE0OSAxMTggTDE0NCAxMzcgTDEyNSAxNDMgTDExMCAxNTQgTDkxIDE1MCBMNzIgMTQ5Ckw2MiAxMzIgTDQ4IDExOSBMNDggMTAwIEw0NiA4MSBMNjIgNjggTDczIDUyIEw5MSA1MCBMMTEwIDQ1IEwxMjYgNTUKTDE0NCA2MyBMMTQ4IDgzIFoiIGZpbGw9IiMwMDAiLz4KPHBhdGggZD0iTTE1NiAxMDAgTDE3MCA5NyBMMTgwIDEwMSBMMTkyIDk3IE0xNDkgMTE4IEwxNjMgMTI2IEwxNzAgMTM4Ck0xNDQgMTM3IEwxNTggMTUwIEwxNjIgMTYzIE0xMTAgMTU0IEwxMTQgMTcwIEwxMTAgMTgzIE05MSAxNTAgTDg2IDE2NwpNNjIgMTMyIEw0OCAxNDMgTDM4IDE0MiBNNDggMTAwIEwzMiAxMDMgTDIyIDk5IEwxMiAxMDIgTTQ2IDgxIEwzMCA3NApNNjIgNjggTDUwIDU0IEw0NiA0MiBNOTEgNTAgTDg3IDMzIEw5MSAyMiBNMTEwIDQ1IEwxMTYgMjgKTTE0NCA2MyBMMTU3IDUyIEwxNjggNTAiIHN0cm9rZT0iIzAwMCIgc3Ryb2tlLXdpZHRoPSIyIgpmaWxsPSJub25lIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPHBhdGggZD0iTTE0OCA4MyBMMTYyIDc3IE03MiAxNDkgTDY2IDE2MiBNMTI2IDU1IEwxMzIgNDAgTTQ4IDExOSBMMzQgMTI0Ck0xMjUgMTQzIEwxMzEgMTU2IE03MyA1MiBMNjQgNDQiIHN0cm9rZT0iIzAwMCIgc3Ryb2tlLXdpZHRoPSIxIgpmaWxsPSJub25lIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPC9zdmc+";
+  const HOLE_URI = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyMDAgMjAwIj4KPHBhdGggZD0iTTE1OCA5OCBMMTUyIDExNCBMMTU0IDEyNCBMMTQyIDEzNiBMMTMwIDE0MCBMMTIwIDE1MiBMMTA0IDE1MApMOTYgMTU4IEw4MiAxNTAgTDcwIDE0OCBMNjAgMTM2IEw1MCAxMjggTDQ4IDExMiBMNDIgMTA0IEw0NiA5MCBMNTIgNzgKTDYyIDY2IEw3NiA1OCBMODQgNDggTDk4IDQ2IEwxMTAgNDAgTDEyMiA1MCBMMTM2IDU0IEwxNDYgNjggTDE1MCA4MApaIiBmaWxsPSIjMDAwIi8+CjxwYXRoIGQ9Ik0xNTggOTggTDE3NCA5NCBMMTg4IDg2IE0xNzQgOTQgTDE4NCAxMDIgTDE5NiAxMDAKTTExMCA0MCBMMTA4IDI2IEw5OCAxNiBNMTA4IDI2IEwxMTggMTQKTTQyIDEwNCBMMjYgMTA4IEwxMiAxMDQgTTI2IDEwOCBMMjAgMTIyCk05NiAxNTggTDk0IDE3MiBMODQgMTgyIE05NCAxNzIgTDEwNCAxODQKTTYwIDEzNiBMNDYgMTQ4IE00NiAxNDggTDMyIDE1MCBNNDYgMTQ4IEw1MCAxNjIKTTE0NiA2OCBMMTU4IDU4IE0xNTggNTggTDE2OCA2MCBNMTU4IDU4IEwxNTYgNDYiIHN0cm9rZT0iIzAwMCIKc3Ryb2tlLXdpZHRoPSIyLjUiIGZpbGw9Im5vbmUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgo8cGF0aCBkPSJNMTMwIDE0MCBMMTM4IDE1MCBNNTIgNzggTDQwIDcyIE0xMjIgNTAgTDEyNiAzOCIgc3Ryb2tlPSIjMDAwIgpzdHJva2Utd2lkdGg9IjEuMiIgZmlsbD0ibm9uZSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+Cjwvc3ZnPg==";
 
   const TEXT_SELS = [
     "[data-testid='expandable-text-box']",
@@ -263,6 +263,13 @@
     playSound("conjure", 0.7);
   }
 
+  // Instant-kill words: any post that says these is nuked on sight,
+  // before the model is even asked.
+  const KILL = [
+    { re: /\bAI\b/, label: "says AI" },
+    { re: /y\s*combinator/i, label: "Y Combinator" },
+  ];
+
   const verdicts = new Map();
   const asked = new Set();
   const animated = new Set();
@@ -485,7 +492,17 @@
       const key = text.slice(0, 200).toLowerCase();
       const card = cardOf(n);
       if (!card) continue;
-      const v = verdicts.get(key);
+      let v = verdicts.get(key);
+      if (!v) {
+        // House rules die on sight -- no model call needed.
+        for (const k of KILL) {
+          if (k.re.test(text)) {
+            v = { slop: true, label: k.label, score: 1 };
+            verdicts.set(key, v);
+            break;
+          }
+        }
+      }
       if (v) {
         // Visible from DevTools and scripts alike: what the model decided.
         card.dataset.lieVerdict = v.slop
