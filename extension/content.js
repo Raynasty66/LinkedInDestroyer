@@ -110,13 +110,37 @@
       animation:lieSpin 1.4s linear infinite; }
     .lie-comet .o.art img { width:100%; height:100%; display:block; }
     @keyframes lieSpin { to { transform:rotate(360deg); } }
-    .lie-boom { position:fixed; pointer-events:none; z-index:2147482001;
-      width:120px; height:120px; margin:-60px 0 0 -60px; border-radius:50%;
-      background:radial-gradient(circle, #fff 18%, #d8b4fe 45%,
-        rgba(168,85,247,.6) 68%, rgba(124,58,237,0) 100%);
-      animation:lieBoom .38s ease-out forwards; }
-    @keyframes lieBoom { 0%{opacity:1;transform:scale(.3)}
-      55%{opacity:1;transform:scale(3.4)} 100%{opacity:0;transform:scale(5)} }
+    /* The detonation at impact: a white-violet core burst, two expanding
+       shockwave rings, a fan of light rays at random angles -- and the
+       whole page shakes for a third of a second. */
+    .lie-det { position:fixed; pointer-events:none; z-index:2147482001; }
+    .lie-det > div { position:absolute; left:0; top:0; opacity:0; }
+    .lie-det .core { width:160px; height:160px; margin:-80px 0 0 -80px;
+      border-radius:50%;
+      background:radial-gradient(circle, #fff 22%, #e9d5ff 45%,
+        rgba(168,85,247,.75) 70%, rgba(124,58,237,0) 100%);
+      animation:lieDetCore .5s cubic-bezier(.1,.7,.3,1) forwards; }
+    @keyframes lieDetCore { 0%{opacity:1;transform:scale(.25)}
+      55%{opacity:1;transform:scale(4.2)} 100%{opacity:0;transform:scale(5.2)} }
+    .lie-det .ring { width:120px; height:120px; margin:-60px 0 0 -60px;
+      border-radius:50%; border:14px solid rgba(216,180,254,.95);
+      box-shadow:0 0 40px 10px rgba(168,85,247,.7);
+      animation:lieDetRing .6s cubic-bezier(.1,.7,.3,1) forwards; }
+    .lie-det .ring.late { border-width:8px; animation-delay:.12s; }
+    @keyframes lieDetRing { 0%{opacity:1;transform:scale(.3)}
+      100%{opacity:0;transform:scale(7)} }
+    .lie-det .ray { width:230px; height:7px; margin:-4px 0 0 0;
+      transform-origin:left center; border-radius:4px;
+      background:linear-gradient(90deg, #fff,
+        rgba(216,180,254,.9) 40%, rgba(168,85,247,0));
+      animation:lieDetRay .45s ease-out forwards; }
+    @keyframes lieDetRay { 0%{opacity:1;transform:rotate(var(--a)) scaleX(.25)}
+      70%{opacity:1} 100%{opacity:0;transform:rotate(var(--a)) scaleX(1.6)} }
+    .lie-shake { animation:lieShake .4s linear; }
+    @keyframes lieShake { 0%{transform:translate(0,0)}
+      15%{transform:translate(-9px,6px)} 30%{transform:translate(8px,-5px)}
+      45%{transform:translate(-6px,-6px)} 60%{transform:translate(6px,4px)}
+      75%{transform:translate(-3px,2px)} 100%{transform:translate(0,0)} }
     /* The crash blows the POST ITSELF apart: the card is cloned into
        randomized fracture pieces (clip-path) that pixel-perfectly
        reassemble it for one frame, then EXPLODE. Motion is a real physics
@@ -293,13 +317,30 @@
       trail.style.opacity = 0.25 + 0.75 * p;     // long smear near, dot far
       if (t < 1) { requestAnimationFrame(step); return; }
       el.remove();
-      const boom = document.createElement("div");
-      boom.className = "lie-boom";
-      boom.style.left = tx + "px";
-      boom.style.top = ty + "px";
-      document.body.appendChild(boom);
-      setTimeout(() => boom.remove(), 450);
+      detonate(tx, ty);
     })(t0);
+  }
+
+  // The explosion at the moment the orb lands: core flash + shockwave
+  // rings + a fan of rays, and the whole page shudders from the hit.
+  function detonate(x, y) {
+    const d = document.createElement("div");
+    d.className = "lie-det";
+    d.style.left = x + "px";
+    d.style.top = y + "px";
+    let html = '<div class="core"></div><div class="ring"></div>' +
+      '<div class="ring late"></div>';
+    for (let i = 0; i < 12; i++) {
+      html += `<div class="ray" style="--a:${Math.round(Math.random() * 360)}deg;` +
+        `animation-delay:${Math.round(Math.random() * 90)}ms"></div>`;
+    }
+    d.innerHTML = html;
+    document.body.appendChild(d);
+    document.body.classList.add("lie-shake");
+    setTimeout(() => {
+      d.remove();
+      document.body.classList.remove("lie-shake");
+    }, 800);
   }
 
   function conjure(ms) {
