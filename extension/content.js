@@ -1,17 +1,43 @@
 // LinkedInDestroyer content script: hollow-purples slop as you scroll.
 //
-// Scoring happens in the local model server (uv run lie paste --no-browser);
-// this script only reads post text from the DOM, asks the background worker
-// for verdicts, and plays the effect. Nothing leaves the machine.
+// HOW THIS FILE WORKS, start to finish:
 //
-// A slop post is pierced the moment it is actually on screen: the crash
-// blows it apart and leaves a hole punched straight through the card.
+//   1. Every 1.2 seconds, the SCANNER (bottom of this file) reads the text
+//      of each post on screen.
+//   2. Each post's text is judged: the instant-kill words ("AI",
+//      "Y Combinator") condemn it on sight; otherwise the text is sent to
+//      background.js, where a trained model scores it. Nothing ever
+//      leaves your machine.
+//   3. A condemned post that is on screen gets THE SHOW (middle of this
+//      file), a 4.2-second sequence timed to the Gojo audio:
+//
+//        0.0s  conjure()  blue floods the left half of the tab, red the
+//                         right, merging into one purple wash
+//        2.2s  the loom   the orb is still behind you; only its light
+//                         rises from the bottom edge while the whoosh plays
+//        3.6s  flyby()    the orb rips past your shoulder and slams into
+//                         the post, shrinking with real perspective
+//        4.2s  IMPACT     crash sound peaks, hole() punches through the
+//                         card, shatter() explodes the post into random
+//                         pieces that fly out of the tab, debris() rains
+//                         small chunks and embers after
+//
+//   4. The hole stays. The post underneath is never modified.
+//
+// Everything visual is defined once in the <style> block below; the
+// functions only create elements and move them.
 
 (() => {
   if (window.top !== window) return; // main frame only
 
   const HOLE_URI = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyMDAgMjAwIj4KPHBhdGggZD0iTTE1OCA5OCBMMTUyIDExNCBMMTU0IDEyNCBMMTQyIDEzNiBMMTMwIDE0MCBMMTIwIDE1MiBMMTA0IDE1MApMOTYgMTU4IEw4MiAxNTAgTDcwIDE0OCBMNjAgMTM2IEw1MCAxMjggTDQ4IDExMiBMNDIgMTA0IEw0NiA5MCBMNTIgNzgKTDYyIDY2IEw3NiA1OCBMODQgNDggTDk4IDQ2IEwxMTAgNDAgTDEyMiA1MCBMMTM2IDU0IEwxNDYgNjggTDE1MCA4MApaIiBmaWxsPSIjMDAwIi8+CjxwYXRoIGQ9Ik0xNTggOTggTDE3NCA5NCBMMTg4IDg2IE0xNzQgOTQgTDE4NCAxMDIgTDE5NiAxMDAKTTExMCA0MCBMMTA4IDI2IEw5OCAxNiBNMTA4IDI2IEwxMTggMTQKTTQyIDEwNCBMMjYgMTA4IEwxMiAxMDQgTTI2IDEwOCBMMjAgMTIyCk05NiAxNTggTDk0IDE3MiBMODQgMTgyIE05NCAxNzIgTDEwNCAxODQKTTYwIDEzNiBMNDYgMTQ4IE00NiAxNDggTDMyIDE1MCBNNDYgMTQ4IEw1MCAxNjIKTTE0NiA2OCBMMTU4IDU4IE0xNTggNTggTDE2OCA2MCBNMTU4IDU4IEwxNTYgNDYiIHN0cm9rZT0iIzAwMCIKc3Ryb2tlLXdpZHRoPSIyLjUiIGZpbGw9Im5vbmUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgo8cGF0aCBkPSJNMTMwIDE0MCBMMTM4IDE1MCBNNTIgNzggTDQwIDcyIE0xMjIgNTAgTDEyNiAzOCIgc3Ryb2tlPSIjMDAwIgpzdHJva2Utd2lkdGg9IjEuMiIgZmlsbD0ibm9uZSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+Cjwvc3ZnPg==";
 
+  // ------------------------------------------------------------------
+  // WHERE TO FIND POSTS. LinkedIn renames its CSS classes constantly, so
+  // each list is ordered newest-markup-first; the scanner uses the first
+  // selector that matches anything. TEXT_SELS finds a post's text,
+  // CARD_SELS finds the card element that contains it.
+  // ------------------------------------------------------------------
   const TEXT_SELS = [
     "[data-testid='expandable-text-box']",
     "[data-view-name='feed-commentary']",
@@ -26,6 +52,10 @@
     "article",
   ];
 
+  // ------------------------------------------------------------------
+  // THE LOOK. All colors, sizes, and keyframe animations live in this one
+  // stylesheet, injected into the page. Class names all start with "lie-".
+  // ------------------------------------------------------------------
   const style = document.createElement("style");
   style.textContent = `
     /* One timeline for every mode, matched to the scene audio:
@@ -168,6 +198,12 @@
   `;
   document.head.appendChild(style);
 
+  // ------------------------------------------------------------------
+  // SOUNDS AND THE ORB SPRITE. These files are optional extras dropped
+  // into the extension folder (they are not in the repo). Everything
+  // works without them: no files means a silent run and a CSS-drawn orb.
+  // ------------------------------------------------------------------
+
   // Two sounds, two moments: hollow-sound.* is Gojo conjuring (plays with
   // the page charge), hollow-impact.* is the blast (plays as the hole
   // punches). Chrome may decline autoplay until the user has interacted
@@ -188,7 +224,13 @@
   let orbArt = null;
   fetch(chrome.runtime.getURL("hollow-orb.png"))
     .then((r) => (r.ok ? r.blob() : Promise.reject()))
-    .then((b) => { orbArt = URL.createObjectURL(b); })
+    .then((b) => {
+      orbArt = URL.createObjectURL(b);
+      // Decode the image NOW so the first strike does not stall on it.
+      const warm = new Image();
+      warm.src = orbArt;
+      if (warm.decode) warm.decode().catch(() => {});
+    })
     .catch(() => {});
 
   function playSound(slot, volume) {
@@ -197,6 +239,11 @@
     a.volume = volume;
     a.play().catch(() => {});
   }
+
+  // ------------------------------------------------------------------
+  // THE SHOW. Each function below is one visual beat of the sequence;
+  // nuke() further down schedules them on the timeline.
+  // ------------------------------------------------------------------
 
   // The orb zooms past the viewer and away to the post: it enters from a
   // bottom corner of the SCREEN at screen-filling size (that is the "past
@@ -215,6 +262,9 @@
       o.appendChild(img);
     }
     document.body.appendChild(el);
+    // Motion blur is set ONCE and removed mid-flight -- recomputing a blur
+    // every frame at screen-filling scale can stall weaker machines.
+    el.style.filter = "blur(2.5px)";
     const trail = el.firstChild;
     const r0 = card.getBoundingClientRect();
     const side = r0.left + r0.width / 2 < innerWidth / 2 ? 1.25 : -0.25;
@@ -239,7 +289,7 @@
       el.style.transform =
         `translate(${x}px,${y}px) rotate(${a}rad) scale(${s})`;
       el.style.opacity = t < 0.04 ? t / 0.04 : 1;
-      el.style.filter = `blur(${3 * p}px)`;   // scales with the transform
+      if (p < 0.35 && el.style.filter) el.style.filter = "";  // far = sharp
       trail.style.opacity = 0.25 + 0.75 * p;     // long smear near, dot far
       if (t < 1) { requestAnimationFrame(step); return; }
       el.remove();
@@ -263,6 +313,12 @@
     playSound("conjure", 0.7);
   }
 
+  // ------------------------------------------------------------------
+  // DECIDING WHAT DIES. A post is identified by its first 200 characters
+  // (its "key"), so the same post seen twice -- LinkedIn re-renders cards
+  // as you scroll -- keeps one verdict and is never animated twice.
+  // ------------------------------------------------------------------
+
   // Instant-kill words: any post that says these is nuked on sight,
   // before the model is even asked.
   const KILL = [
@@ -270,9 +326,9 @@
     { re: /y\s*combinator/i, label: "Y Combinator" },
   ];
 
-  const verdicts = new Map();
-  const asked = new Set();
-  const animated = new Set();
+  const verdicts = new Map();   // key -> the decision for that post
+  const asked = new Set();      // keys already sent to the model
+  const animated = new Set();   // keys that already had their show
   let firing = false;  // one spectacle at a time; the next slop post waits
   let serverDown = false;
 
@@ -304,16 +360,16 @@
     card.appendChild(h);
   }
 
+  // Builds the pieces HIDDEN and hands back an ignite() function. Cloning
+  // a card into a dozen pieces is the most expensive moment of the whole
+  // show, so it happens during the strike (600ms early), and the crash
+  // frame only has to flip them visible and start the physics.
   function shatter(card) {
     const w = card.offsetWidth;
     const h = card.offsetHeight;
-    const view = card.getBoundingClientRect();
     const wrap = document.createElement("div");
     wrap.className = "lie-burst";
-    wrap.style.left = view.left + "px";
-    wrap.style.top = view.top + "px";
-    wrap.style.width = view.width + "px";
-    wrap.style.height = view.height + "px";
+    wrap.style.visibility = "hidden";
     const src = card.cloneNode(true);
     src.querySelectorAll(
       ".lie-fx,.lie-hole,.lie-burst,.lie-shard,.lie-spark,video,iframe"
@@ -375,32 +431,43 @@
     }
     document.body.appendChild(wrap);
 
-    const G = 2600;                   // px/s^2 -- gravity does the ending
-    const deadline = performance.now() + 3200;
-    let last = performance.now();
-    (function step(now) {
-      const dt = Math.min(0.05, (now - last) / 1000);
-      last = now;
-      let alive = 0;
-      for (const q of parts) {
-        if (!q.el) continue;
-        q.vy += G * dt;
-        q.x += q.vx * dt;
-        q.y += q.vy * dt;
-        q.rot += q.w * dt;
-        if (view.top + q.y > innerHeight + 260 ||
-            Math.abs(q.x) > innerWidth + 300) {
-          q.el.remove();          // fully out of the tab -- done with it
-          q.el = null;
-          continue;
+    return function ignite() {
+      // Pin the (fixed-position) wreckage overlay exactly over the card
+      // as it sits on screen RIGHT NOW, then let physics take it.
+      const view = card.getBoundingClientRect();
+      wrap.style.left = view.left + "px";
+      wrap.style.top = view.top + "px";
+      wrap.style.width = view.width + "px";
+      wrap.style.height = view.height + "px";
+      wrap.style.visibility = "visible";
+
+      const G = 2600;                 // px/s^2 -- gravity does the ending
+      const deadline = performance.now() + 3200;
+      let last = performance.now();
+      (function step(now) {
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        let alive = 0;
+        for (const q of parts) {
+          if (!q.el) continue;
+          q.vy += G * dt;
+          q.x += q.vx * dt;
+          q.y += q.vy * dt;
+          q.rot += q.w * dt;
+          if (view.top + q.y > innerHeight + 260 ||
+              Math.abs(q.x) > innerWidth + 300) {
+            q.el.remove();          // fully out of the tab -- done with it
+            q.el = null;
+            continue;
+          }
+          q.el.style.transform =
+            `translate(${q.x}px,${q.y}px) rotate(${q.rot}deg)`;
+          alive++;
         }
-        q.el.style.transform =
-          `translate(${q.x}px,${q.y}px) rotate(${q.rot}deg)`;
-        alive++;
-      }
-      if (alive && now < deadline) requestAnimationFrame(step);
-      else wrap.remove();
-    })(last);
+        if (alive && now < deadline) requestAnimationFrame(step);
+        else wrap.remove();
+      })(last);
+    };
   }
 
   function debris(card) {
@@ -434,10 +501,17 @@
     });
   }
 
+  // ------------------------------------------------------------------
+  // THE FULL SEQUENCE. nuke() is the conductor: it checks that this post
+  // should (still) get the show, then schedules every beat on one
+  // timeline matched to the audio.
+  // ------------------------------------------------------------------
   function nuke(card, key, v) {
-    if (card.querySelector(":scope > .lie-hole")) return;
+    if (card.querySelector(":scope > .lie-hole")) return;    // already done
     if (card.querySelector(":scope > .lie-fx")) return;      // mid-animation
-    if (animated.has(key)) { hole(card); return; }           // recycled node
+    if (animated.has(key)) { hole(card); return; }           // seen before:
+                                 // LinkedIn re-rendered the card, so just
+                                 // put the hole back without re-animating
     if (!inView(card)) return;   // fire only once it is actually on screen
     if (firing) return;          // another nuke is mid-flight; retry next tick
     firing = true;
@@ -457,11 +531,14 @@
     const doneAt = 4500;
     conjure(holeAt);   // page-wide blue+red merging to purple, ends on impact
     let loom = null;
+    let ignite = null;
     setTimeout(() => {
       loom = document.createElement("div");
       loom.className = "lie-loom";
       loom.style.animationDuration = flyAt - loomAt + "ms";
       document.body.appendChild(loom);
+      ignite = shatter(card);   // build the pieces now, hidden, while the
+                                // screen is calm -- cheap crash frame later
     }, loomAt);
     setTimeout(() => {
       if (loom) loom.remove();
@@ -470,12 +547,18 @@
     setTimeout(() => playSound("impact", 0.8), impactAt);
     setTimeout(() => {
       hole(card);
-      shatter(card);
+      if (ignite) ignite();     // reveal the pieces and blow them apart
       debris(card);
     }, holeAt);
     setTimeout(() => { fx.remove(); firing = false; }, doneAt);
   }
 
+  // ------------------------------------------------------------------
+  // THE SCANNER. scan() walks every post currently in the page: known
+  // verdicts are applied (and slop nuked), unknown posts are collected
+  // for scoring. tick() runs it every 1.2 seconds and ships the unknowns
+  // to the model in background.js.
+  // ------------------------------------------------------------------
   function scan() {
     let nodes = [];
     for (const sel of TEXT_SELS) {

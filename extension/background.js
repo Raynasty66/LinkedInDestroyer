@@ -1,8 +1,24 @@
-// The model runtime. Everything scores INSIDE the extension -- the MiniLM
-// encoder runs on onnxruntime-web, the WordPiece tokenizer and structural
-// features are reimplemented below to mirror src/lie/corpus.py and
-// features.py, and the logistic heads come from model/head.json. No server,
-// no network: nothing a post says ever leaves this machine.
+// The model runtime: this is where posts actually get judged. No server,
+// no network -- nothing a post says ever leaves this machine.
+//
+// HOW A POST BECOMES A VERDICT:
+//
+//   1. content.js sends over a batch of post texts (see "messaging" at the
+//      bottom of this file).
+//   2. The text is cleaned and split into tokens the model understands
+//      ("tokenizer" section -- a WordPiece tokenizer, same as BERT's).
+//   3. Simple counts are taken -- length, emoji, hashtags, one-liner
+//      ratio, etc. ("structural features" section).
+//   4. The MiniLM encoder (model/encoder.onnx, running on onnxruntime-web)
+//      turns the tokens into a 384-number embedding, and small logistic
+//      heads (model/head.json) turn embedding + counts into per-label
+//      scores ("scoring" section).
+//   5. A label whose score clears its tuned threshold makes the post
+//      slop; the verdict goes back to content.js, which plays the show.
+//
+// The tokenizer and feature code deliberately mirror src/lie/corpus.py and
+// features.py -- the model must see posts here EXACTLY as it did during
+// training, or its scores drift.
 
 let bootError = null;
 try {
