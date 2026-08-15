@@ -500,9 +500,23 @@
   }
 
   function tick() {
+    // After the extension is reloaded, tabs still run the OLD copy of this
+    // script with no extension behind it. Notice, and shut down quietly.
+    if (!chrome.runtime || !chrome.runtime.id) {
+      clearInterval(timer);
+      return;
+    }
     const fresh = scan();
     document.documentElement.dataset.lieScored = String(verdicts.size);
     if (!fresh.length) return;
+    try {
+      sendScore(fresh);
+    } catch (e) {
+      clearInterval(timer);   // context died between the check and the call
+    }
+  }
+
+  function sendScore(fresh) {
     chrome.runtime.sendMessage({ type: "score", items: fresh }, (resp) => {
       if (!resp || !resp.ok) {
         // Server not running; let these posts be re-asked later.
@@ -523,6 +537,6 @@
     });
   }
 
-  setInterval(tick, 1200);
+  const timer = setInterval(tick, 1200);
   tick();
 })();
