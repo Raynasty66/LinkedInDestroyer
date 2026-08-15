@@ -17,3 +17,6 @@ __pycache__/
 .venv/
 fxframes/
 OVERNIGHT.md
+
+node_modules/
+package-lock.json
