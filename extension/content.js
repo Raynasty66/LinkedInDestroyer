@@ -4,11 +4,11 @@
 //
 //   1. Every 1.2 seconds, the SCANNER (bottom of this file) reads the text
 //      of each post on screen.
-//   2. Each post's text is judged by THE KILL LIST ("AI", "YC", "Claude",
-//      "GPT", and friends) -- the only thing that condemns a post. The
-//      trained model in background.js still scores everything for the
-//      record (see data-lie-verdict), but only the kill list destroys.
-//      Nothing ever leaves your machine.
+//   2. Each post's text is judged. Who condemns a post depends on MODE
+//      (one constant, further down): "killwords" destroys only posts
+//      mentioning AI, YC, Claude, GPT and friends; "model" also lets the
+//      trained model's slop verdicts destroy. The model scores every
+//      post either way. Nothing ever leaves your machine.
 //   3. A condemned post that is on screen gets THE SHOW (middle of this
 //      file), a 4.2-second sequence timed to the Gojo audio:
 //
@@ -386,10 +386,15 @@
   // as you scroll -- keeps one verdict and is never animated twice.
   // ------------------------------------------------------------------
 
-  // THE KILL LIST decides what dies -- and it is the ONLY thing that
-  // does. Any post mentioning one of these is destroyed on sight. The
-  // trained model still scores every post (its opinion is stamped on the
-  // card as data-lie-verdict, handy in DevTools), but it never fires.
+  // WHO PULLS THE TRIGGER -- flip this one word to switch versions:
+  //   "killwords"  only the KILL list below destroys (AI, YC, Claude...)
+  //   "model"      the trained model's slop verdicts destroy too
+  // Either way the model scores every post and stamps its opinion on the
+  // card as data-lie-verdict (handy in DevTools).
+  const MODE = "killwords";
+
+  // THE KILL LIST: any post mentioning one of these is destroyed on
+  // sight, in both modes.
   const KILL = [
     { re: /\bA\.?I\.?\b/, label: "says AI" },
     { re: /y\s*combinator|\bYC\b/, label: "Y Combinator" },
@@ -696,8 +701,7 @@
         // Visible from DevTools and scripts alike: what was decided.
         card.dataset.lieVerdict = v.slop
           ? v.label + " " + v.score.toFixed(2) : "keep";
-        // Only kill-list verdicts destroy; the model's are informational.
-        if (v.kill) nuke(card, key, v);
+        if (v.kill || (MODE === "model" && v.slop)) nuke(card, key, v);
       } else if (!asked.has(key)) {
         asked.add(key);
         fresh.push({ key, text });

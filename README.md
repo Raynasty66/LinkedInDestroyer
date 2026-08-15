@@ -4,15 +4,20 @@ A Chrome extension that hollow-purples LinkedIn slop as you scroll — no
 server, no API, nothing a post says ever leaves your machine. A condemned
 post gets the charge-up, the shot, and a hole blown straight through it.
 
-**What dies:** any post that mentions AI, A.I., YC, Y Combinator, Claude,
-GPT, OpenAI, Anthropic, LLM, agentic, Copilot, or Gemini (the kill list at
-the top of `content.js` — edit it to taste). Nothing else is ever touched.
+**Two versions in one file** — the `MODE` constant in `content.js` picks
+who pulls the trigger:
 
-**The model rides along as the record-keeper.** A trained classifier scores
-every post on six axes (`milestone`, `helpful_info`, `commercial_pitch`,
-`empty_content`, `engagement_bait`, `fabricated_story`) and stamps its
-opinion on each card as `data-lie-verdict` — but only the kill list
-destroys.
+- `"killwords"` (default): destroys any post that mentions AI, A.I., YC,
+  Y Combinator, Claude, GPT, OpenAI, Anthropic, LLM, agentic, Copilot, or
+  Gemini (the kill list next to it — edit to taste). Nothing else is
+  touched.
+- `"model"`: the normal trained weights also destroy — a classifier scores
+  every post on six axes (`milestone`, `helpful_info`, `commercial_pitch`,
+  `empty_content`, `engagement_bait`, `fabricated_story`) and slop
+  verdicts fire the sequence.
+
+In both modes the model stamps its opinion on every card as
+`data-lie-verdict`.
 
 ## Install the extension
 
