@@ -111,6 +111,9 @@ function basicTokenize(text) {
   return out;
 }
 
+// Splits one word into the vocabulary pieces the model knows: "unhappily"
+// might become "un" + "##happ" + "##ily" (## marks a continuation). If no
+// combination of pieces covers the word, it becomes the [UNK] token.
 function wordpiece(token, vocab) {
   const chars = Array.from(token);
   if (chars.length > 100) return [vocab.get("[UNK]")];
@@ -131,6 +134,8 @@ function wordpiece(token, vocab) {
   return ids;
 }
 
+// Full text -> token id list, capped at the model's max length and
+// wrapped in the [CLS] ... [SEP] markers BERT-style models expect.
 function encodeText(text, vocab, maxLen) {
   let ids = [];
   for (const tok of basicTokenize(text)) ids.push(...wordpiece(tok, vocab));
@@ -195,23 +200,34 @@ function normalizeText(raw) {
   };
 }
 
+// Turns the raw counts into the exact numbers training used: counts get
+// log-compressed (so 300 hashtags is not 300x worse than 1), then
+// standardized against the training data's mean and spread.
 function structuralVector(feats, head) {
   return head.structural_features.map((key, i) => {
-    let v = Number(feats[key] || 0);
-    if (LOG1P_KEYS.has(key)) v = Math.log1p(Math.max(v, 0));
-    return (v - head.scaler_mean[i]) / head.scaler_scale[i];
+    let value = Number(feats[key] || 0);
+    if (LOG1P_KEYS.has(key)) value = Math.log1p(Math.max(value, 0));
+    return (value - head.scaler_mean[i]) / head.scaler_scale[i];
   });
 }
 
 // ---------------------------------------------------------------- scoring
 
-function verdictFrom(x, head) {
+// The last step: numbers in, verdict out. For each of the six labels, a
+// simple logistic-regression head (weights in head.json) turns the
+// feature vector into a probability; a label whose probability clears
+// its tuned threshold "fires". Highest-scoring fired label wins.
+function verdictFrom(featureVector, head) {
   const fired = [];
-  for (const [key, spec] of Object.entries(head.labels)) {
-    let z = spec.intercept;
-    for (let i = 0; i < spec.coef.length; i++) z += spec.coef[i] * x[i];
-    const p = 1 / (1 + Math.exp(-z));
-    if (spec.threshold !== null && p >= spec.threshold) fired.push([key, p]);
+  for (const [labelName, weights] of Object.entries(head.labels)) {
+    let logit = weights.intercept;
+    for (let i = 0; i < weights.coef.length; i++) {
+      logit += weights.coef[i] * featureVector[i];
+    }
+    const probability = 1 / (1 + Math.exp(-logit));
+    if (weights.threshold !== null && probability >= weights.threshold) {
+      fired.push([labelName, probability]);
+    }
   }
   fired.sort((a, b) => b[1] - a[1]);
   return {
@@ -221,52 +237,73 @@ function verdictFrom(x, head) {
   };
 }
 
+// Scores a batch of posts: clean the text, tokenize it, run the neural
+// encoder, average its output into one 384-number "meaning vector" per
+// post, append the structural counts, and let the heads decide.
 async function scoreBatch(items) {
   const { head, vocab, session } = await init();
   const results = {};
+
   const prepped = [];
   for (const item of items) {
-    const n = normalizeText(item.text);
-    if (!n) results[item.key] = { slop: false, label: "", score: 0.0 };
-    else prepped.push({ key: item.key, ...n });
+    const normalized = normalizeText(item.text);
+    if (!normalized) {
+      // Too short after cleanup -- not judged.
+      results[item.key] = { slop: false, label: "", score: 0.0 };
+    } else {
+      prepped.push({ key: item.key, ...normalized });
+    }
   }
 
-  const CHUNK = 4; // keep peak wasm memory modest
-  for (let at = 0; at < prepped.length; at += CHUNK) {
-    const chunk = prepped.slice(at, at + CHUNK);
-    const encs = chunk.map((p) => encodeText(p.text, vocab, head.max_len));
-    const B = chunk.length;
-    const L = Math.max(...encs.map((e) => e.length));
-    const ids = new BigInt64Array(B * L);
-    const mask = new BigInt64Array(B * L);
-    const types = new BigInt64Array(B * L);
-    encs.forEach((enc, b) => {
-      enc.forEach((id, i) => {
-        ids[b * L + i] = BigInt(id);
-        mask[b * L + i] = 1n;
+  const CHUNK = 4; // posts per encoder run; keeps peak wasm memory modest
+  for (let offset = 0; offset < prepped.length; offset += CHUNK) {
+    const batch = prepped.slice(offset, offset + CHUNK);
+    const tokenLists = batch.map((post) =>
+      encodeText(post.text, vocab, head.max_len));
+
+    // Pack the token ids into the rectangular tensors the encoder wants:
+    // every row padded to the longest post in the batch, with the
+    // attention mask marking which slots are real tokens.
+    const batchSize = batch.length;
+    const rowLength = Math.max(...tokenLists.map((t) => t.length));
+    const ids = new BigInt64Array(batchSize * rowLength);
+    const mask = new BigInt64Array(batchSize * rowLength);
+    const types = new BigInt64Array(batchSize * rowLength);
+    tokenLists.forEach((tokens, row) => {
+      tokens.forEach((id, i) => {
+        ids[row * rowLength + i] = BigInt(id);
+        mask[row * rowLength + i] = 1n;
       });
     });
-    const out = await session.run({
-      input_ids: new ort.Tensor("int64", ids, [B, L]),
-      attention_mask: new ort.Tensor("int64", mask, [B, L]),
-      token_type_ids: new ort.Tensor("int64", types, [B, L]),
+
+    const output = await session.run({
+      input_ids: new ort.Tensor("int64", ids, [batchSize, rowLength]),
+      attention_mask: new ort.Tensor("int64", mask, [batchSize, rowLength]),
+      token_type_ids: new ort.Tensor("int64", types, [batchSize, rowLength]),
     });
-    const hidden = out.last_hidden_state; // [B, L, H]
-    const H = hidden.dims[2];
-    chunk.forEach((p, b) => {
-      const emb = new Float64Array(H);
-      const n = encs[b].length;
-      for (let i = 0; i < n; i++) {
-        const base = (b * L + i) * H;
-        for (let d = 0; d < H; d++) emb[d] += hidden.data[base + d];
+
+    // The encoder returns one vector PER TOKEN; average the real tokens
+    // into a single vector per post (mean pooling), then scale it to unit
+    // length (L2 normalize) -- exactly what training did.
+    const hidden = output.last_hidden_state;
+    const width = hidden.dims[2];   // 384 numbers per token
+    batch.forEach((post, row) => {
+      const pooled = new Float64Array(width);
+      const tokenCount = tokenLists[row].length;
+      for (let i = 0; i < tokenCount; i++) {
+        const base = (row * rowLength + i) * width;
+        for (let d = 0; d < width; d++) pooled[d] += hidden.data[base + d];
       }
       let norm = 0;
-      for (let d = 0; d < H; d++) { emb[d] /= n; norm += emb[d] * emb[d]; }
+      for (let d = 0; d < width; d++) {
+        pooled[d] /= tokenCount;
+        norm += pooled[d] * pooled[d];
+      }
       norm = Math.sqrt(norm) || 1;
-      const x = new Array(H);
-      for (let d = 0; d < H; d++) x[d] = emb[d] / norm;
-      x.push(...structuralVector(p.feats, head));
-      results[p.key] = verdictFrom(x, head);
+      const featureVector = new Array(width);
+      for (let d = 0; d < width; d++) featureVector[d] = pooled[d] / norm;
+      featureVector.push(...structuralVector(post.feats, head));
+      results[post.key] = verdictFrom(featureVector, head);
     });
   }
   return results;

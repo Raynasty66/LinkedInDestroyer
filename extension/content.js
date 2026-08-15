@@ -19,33 +19,36 @@
 //        3.6s  flyby()    the orb rips past your shoulder and slams into
 //                         the post, shrinking with real perspective
 //        4.2s  IMPACT     crash sound peaks, hole() punches through the
-//                         card, shatter() explodes the post into random
-//                         pieces that fly out of the tab, debris() rains
-//                         small chunks and embers after
+//                         card, the pieces built by shatter() explode
+//                         out of the tab, debris() rains embers after
 //
 //   4. The hole stays. The post underneath is never modified.
 //
-// Everything visual is defined once in the <style> block below; the
-// functions only create elements and move them.
+// THE BUTTER RULE, everywhere in this file: JavaScript never moves
+// anything frame by frame. Every motion is either a CSS animation or a
+// precomputed set of keyframes handed to element.animate() -- both play
+// on the browser's compositor thread, which keeps running at full frame
+// rate even when LinkedIn's main thread is completely stalled.
 
 (() => {
-  if (window.top !== window) return; // main frame only
+  if (window.top !== window) return; // run in the main page only, not iframes
 
+  // The hole artwork: a hand-drawn SVG (source: src/lie/fx.py) packed into
+  // a data URI so no file needs to load. One big torn black void.
   const HOLE_URI = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyMDAgMjAwIj4KPHBhdGggZD0iTTE3OCAxMDAgTDE1MCAxMTIgTDE3MyAxNDIgTDEzNiAxMzIgTDE0MCAxNTcgTDExMSAxNDMKTDEwMyAxODIgTDkzIDE2MCBMNzQgMTcxIEw3MyAxMzIgTDQ3IDE0MyBMMjYgMTMwIEw1NSAxMDggTDI4IDk2Ckw1MiA4NiBMMjggNjIgTDYwIDYyIEw1OCAzOCBMODUgNTggTDg4IDE2IEwxMDQgNDIgTDEyMyAyOCBMMTI4IDYxCkwxNTkgNDYgTDE0OSA3NCBMMTcxIDgxIFoiIGZpbGw9IiMwMDAiLz4KPC9zdmc+";
 
   // ------------------------------------------------------------------
   // WHERE TO FIND POSTS. LinkedIn renames its CSS classes constantly, so
   // each list is ordered newest-markup-first; the scanner uses the first
-  // selector that matches anything. TEXT_SELS finds a post's text,
-  // CARD_SELS finds the card element that contains it.
+  // selector that matches anything on the page.
   // ------------------------------------------------------------------
-  const TEXT_SELS = [
+  const POST_TEXT_SELECTORS = [
     "[data-testid='expandable-text-box']",
     "[data-view-name='feed-commentary']",
     "div.update-components-text",
     "span.break-words",
   ];
-  const CARD_SELS = [
+  const POST_CARD_SELECTORS = [
     "[data-testid='mainFeed'] [role='listitem']",
     "[data-view-name='feed-full-update']",
     "div.feed-shared-update-v2",
@@ -54,22 +57,25 @@
   ];
 
   // ------------------------------------------------------------------
-  // THE LOOK. All colors, sizes, and keyframe animations live in this one
-  // stylesheet, injected into the page. Class names all start with "lie-".
+  // THE LOOK. Every color, size, and CSS animation lives in this one
+  // stylesheet, injected into the page. All class names start with
+  // "lie-". Short inner class names used below:
+  //   .lie-comet .t = the light trail    .lie-comet .o = the orb itself
+  //   .lie-charge .b/.r/.p = the blue, red, and purple wash layers
   // ------------------------------------------------------------------
   const style = document.createElement("style");
   style.textContent = `
-    /* One timeline for every mode, matched to the scene audio:
-       0-2.2s incantation (charge), 2.2-4.1s the orb travels, 4.2s impact. */
+    /* The dark veil over the condemned post. It holds until the moment
+       of impact, then cuts out together with the purple wash, so the
+       hole appears exactly as everything purple vanishes. */
     .lie-fx { position:absolute; inset:0; pointer-events:none; z-index:60; overflow:hidden;
       background:rgba(8,4,16,.82); animation:lieDim 4.4s ease forwards; }
-    /* The dim holds until the very moment of impact, then cuts out with
-       the purple wash -- the hole appears as everything purple vanishes. */
     @keyframes lieDim { 0%{opacity:0} 12%{opacity:1} 95%{opacity:1}
                         100%{opacity:0} }
-    /* While the whoosh sound soars, the orb is still BEHIND the viewer:
-       nothing on screen but its light rising up from the bottom edge,
-       brighter and brighter, until the strike. */
+
+    /* THE LOOM (2.2s - 3.6s): the orb is still BEHIND the viewer. Nothing
+       is on screen but its light rising from the bottom edge, brighter
+       and brighter, while the whoosh sound soars. */
     .lie-loom { position:fixed; inset:0; pointer-events:none;
       will-change:opacity; z-index:2147482000; opacity:0; background:
       radial-gradient(120% 95% at 50% 120%, rgba(233,213,255,.9),
@@ -77,9 +83,8 @@
         rgba(124,58,237,0) 75%);
       animation:lieLoom 1.2s ease-in forwards; }
     @keyframes lieLoom { 0%{opacity:0} 55%{opacity:.5} 100%{opacity:1} }
-    /* While the whoosh sound soars, the purple is alive: two more shades
-       of it -- pale lilac low-left, deep violet low-right -- breathe in
-       and out over the base glow. Colors only; the orb is still unseen. */
+    /* ...and the purple is alive while it looms: pale lilac low-left and
+       deep violet low-right breathe in and out over the base glow. */
     .lie-loom::after { content:""; position:absolute; inset:0; opacity:0;
       will-change:opacity; background:
       radial-gradient(130% 85% at 16% 114%, rgba(216,180,254,.75),
@@ -88,11 +93,11 @@
         rgba(107,33,168,0) 58%);
       animation:lieLoomPulse 1.05s ease-in-out infinite alternate; }
     @keyframes lieLoomPulse { from{opacity:.12} to{opacity:.85} }
-    /* The travel: the orb lives on the PAGE, not in the post. It blows in
-       past the viewer's shoulder -- screen-filling, motion-blurred -- then
-       shrinks with true 1/z perspective as it homes onto the slop post.
-       Position and scale come from a rAF loop (see flyby()) so it lands on
-       the post even if the feed is scrolling under it. */
+
+    /* THE COMET (the orb in flight). It lives on the PAGE, not in the
+       post, so it can be screen-filling as it passes your shoulder. Its
+       flight keyframes are computed in flyby(). No CSS blur on purpose:
+       blurring a screen-sized layer every frame causes visible freezes. */
     .lie-comet { position:fixed; left:0; top:0; pointer-events:none;
       z-index:2147482001; will-change:transform; }
     .lie-comet .t { position:absolute; right:26px; top:-60px; width:900px;
@@ -105,13 +110,14 @@
         #a855f7 62%, #6d28d9 100%);
       box-shadow:0 0 70px 35px rgba(168,85,247,.9),
                  0 0 190px 95px rgba(124,58,237,.5); }
-    /* When the sprite (hollow-orb.png) is present it replaces the gradient:
-       the churning energy ball itself, slowly rolling as it flies. */
+    /* When the sprite image (hollow-orb.png) is present it replaces the
+       CSS-gradient ball: the churning energy sphere, slowly rolling. */
     .lie-comet .o.art { background:none; box-shadow:none; border-radius:0;
       animation:lieSpin 1.4s linear infinite; }
     .lie-comet .o.art img { width:100%; height:100%; display:block; }
     @keyframes lieSpin { to { transform:rotate(360deg); } }
-    /* The detonation at impact: a white-violet core burst, two expanding
+
+    /* THE DETONATION at impact: a white-violet core burst, two expanding
        shockwave rings, a fan of light rays at random angles -- and the
        whole page shakes for a third of a second. */
     .lie-det { position:fixed; pointer-events:none; z-index:2147482001; }
@@ -142,26 +148,20 @@
       15%{transform:translate(-9px,6px)} 30%{transform:translate(8px,-5px)}
       45%{transform:translate(-6px,-6px)} 60%{transform:translate(6px,4px)}
       75%{transform:translate(-3px,2px)} 100%{transform:translate(0,0)} }
-    /* The crash blows the POST ITSELF apart: the card is cloned into
-       randomized fracture pieces (clip-path) that pixel-perfectly
-       reassemble it for one frame, then EXPLODE. Motion is a real physics
-       loop in shatter() -- blast impulse out and up, gravity bending every
-       arc -- so pieces rain out of the tab. The real post is untouched
-       underneath. */
-    /* The wreckage rides the TAB, not the post: a fixed overlay pinned at
-       the card's screen position, above all of LinkedIn's UI, so pieces
-       fly across the entire viewport instead of the post's own column. */
+
+    /* THE WRECKAGE: the punched-out material of the post, broken into
+       randomized pieces. It rides the TAB (fixed position, above all of
+       LinkedIn's UI) so pieces can fly across the entire viewport. Each
+       piece keeps a small drop-shadow so it reads as a physical chunk --
+       small on purpose: big soft shadows take hundreds of ms to draw. */
     .lie-burst { position:fixed; z-index:2147482001; pointer-events:none; }
     .lie-piece { position:absolute; inset:0; background:#fff; overflow:hidden;
       will-change:transform;
-      /* drop-shadow hugs the clip-path outline, so each chunk reads as a
-         physical piece with depth even over LinkedIn's white page. Kept
-         SMALL: big soft shadows cost hundreds of ms to rasterize. */
       filter:drop-shadow(0 3px 4px rgba(0,0,0,.45)); }
 
-    /* The destruction rumbles on after impact: chunks of the post tumble
-       out of the hole and violet embers spit outward, riding the tail of
-       the blast audio. Children of the post, so they scroll with it. */
+    /* Small black chips and violet embers that rain out of the hole for
+       a few seconds after impact, riding the rumble of the blast audio.
+       They are children of the post, so they scroll with it. */
     .lie-shard { position:absolute; z-index:56; pointer-events:none;
       background:#0c0b10; opacity:0;
       clip-path:polygon(50% 0, 100% 38%, 78% 100%, 12% 82%, 0 30%);
@@ -175,6 +175,8 @@
       animation:lieSpark ease-out forwards; }
     @keyframes lieSpark { 0%{opacity:1; transform:translate(0,0) scale(1.1)}
       100%{opacity:0; transform:translate(var(--dx), var(--dy)) scale(.25)} }
+
+    /* THE HOLE that stays behind, popping in with a tiny overshoot. */
     .lie-hole { position:absolute; left:50%; top:50%; pointer-events:none;
       z-index:55; background:url("${HOLE_URI}") center/100% 100% no-repeat;
       animation:lieHole .28s cubic-bezier(.2,.8,.3,1.25) forwards; }
@@ -182,17 +184,14 @@
       0%{opacity:0;transform:translate(-50%,-50%) scale(.25) rotate(-18deg)}
       100%{opacity:1;transform:translate(-50%,-50%) scale(1) rotate(0)} }
 
-    /* The conjuring, on the page itself: blue gathers from the left edge,
-       red from the right, and they merge into one purple hue over all of
-       LinkedIn -- then everything clears as the orb flies. */
+    /* THE CONJURING (0s - 2.2s), on the whole tab: blue gathers from the
+       left edge, red from the right... */
     .lie-charge { position:fixed; inset:0; pointer-events:none;
       z-index:2147482000; }
     .lie-charge > div { position:absolute; inset:0; opacity:0;
       will-change:transform,opacity;   /* rasterize up front, not mid-show */
       animation-duration:var(--lieDur, 2.2s);
       animation-fill-mode:forwards; animation-timing-function:ease; }
-    /* Blue owns the whole left half of the tab, red the whole right, both
-       reaching past center so they visibly meet... */
     .lie-charge .b { background:
       radial-gradient(150% 140% at -20% 50%, rgba(56,189,248,.75),
                       rgba(56,189,248,.35) 55%, rgba(56,189,248,0) 78%);
@@ -231,549 +230,596 @@
   // works without them: no files means a silent run and a CSS-drawn orb.
   // ------------------------------------------------------------------
 
-  // Two sounds, two moments: hollow-sound.* is Gojo conjuring (plays with
-  // the page charge), hollow-impact.* is the blast (plays as the hole
-  // punches). Chrome may decline autoplay until the user has interacted
-  // with the page; a muted rejection is fine.
+  // Two sounds, two moments: hollow-sound.* is Gojo conjuring (starts with
+  // the wash), hollow-impact.* is the blast. Chrome may decline autoplay
+  // until you have clicked the page once; a silent rejection is fine.
   const sounds = { conjure: null, impact: null };
-  function loadSound(slot, files, i) {
-    if (i >= files.length) return;
-    fetch(chrome.runtime.getURL(files[i]))
-      .then((r) => (r.ok ? r.blob() : Promise.reject()))
-      .then((b) => { sounds[slot] = URL.createObjectURL(b); })
-      .catch(() => loadSound(slot, files, i + 1));
+  function loadSound(slot, filenames, index) {
+    if (index >= filenames.length) return;
+    fetch(chrome.runtime.getURL(filenames[index]))
+      .then((response) => (response.ok ? response.blob() : Promise.reject()))
+      .then((blob) => { sounds[slot] = URL.createObjectURL(blob); })
+      .catch(() => loadSound(slot, filenames, index + 1));
   }
   loadSound("conjure", ["hollow-sound.mp3", "hollow-sound.ogg"], 0);
   loadSound("impact", ["hollow-impact.mp3", "hollow-impact.ogg"], 0);
 
-  // The orb's face: a churning Hollow Purple energy-ball sprite. Ships
-  // outside the repo like the sounds; the CSS gradient stands in if absent.
+  function playSound(slot, volume) {
+    if (!sounds[slot]) return;
+    const audio = new Audio(sounds[slot]);
+    audio.volume = volume;
+    audio.play().catch(() => {});
+  }
+
+  // The orb's face: a churning Hollow Purple energy-ball image.
   let orbArt = null;
   fetch(chrome.runtime.getURL("hollow-orb.png"))
-    .then((r) => (r.ok ? r.blob() : Promise.reject()))
-    .then((b) => {
-      orbArt = URL.createObjectURL(b);
-      // Decode the image NOW so the first strike does not stall on it.
-      const warm = new Image();
-      warm.src = orbArt;
-      if (warm.decode) warm.decode().catch(() => {});
+    .then((response) => (response.ok ? response.blob() : Promise.reject()))
+    .then((blob) => {
+      orbArt = URL.createObjectURL(blob);
+      // Decode the image NOW so the first strike never stalls on it.
+      const warmup = new Image();
+      warmup.src = orbArt;
+      if (warmup.decode) warmup.decode().catch(() => {});
     })
     .catch(() => {});
 
   // Same for the hole artwork: decode once at startup, not at impact.
-  const holeWarm = new Image();
-  holeWarm.src = HOLE_URI;
-
-  function playSound(slot, volume) {
-    if (!sounds[slot]) return;
-    const a = new Audio(sounds[slot]);
-    a.volume = volume;
-    a.play().catch(() => {});
-  }
+  const holeWarmup = new Image();
+  holeWarmup.src = HOLE_URI;
 
   // ------------------------------------------------------------------
-  // THE SHOW. Each function below is one visual beat of the sequence;
-  // nuke() further down schedules them on the timeline.
+  // THE SHOW. Each function below is one visual beat; nuke() at the
+  // bottom of this section schedules them all on one timeline.
   // ------------------------------------------------------------------
 
-  // The orb zooms past the viewer and away to the post: it enters from a
-  // bottom corner of the SCREEN at screen-filling size (that is the "past
-  // your shoulder" moment) and both its position and scale follow a 1/z
-  // pinhole projection toward the post's center, re-read every frame so it
-  // still lands if the feed scrolls mid-flight. Close = blurred, far = sharp.
-  // Builds the comet ahead of time, parked at its start position at full
-  // size but invisible -- so its big textures are already rasterized when
-  // the strike begins instead of causing a freeze in that frame.
-  // (No CSS blur anywhere here on purpose: blurring a screen-filling
-  // layer every frame is what used to cause visible freezes. The sprite's
-  // own soft glow plus sheer speed sell the motion instead.)
+  // Builds the comet (orb + light trail) ahead of time, parked at its
+  // start position at full size but invisible -- so its big textures are
+  // already drawn by the time the strike begins, instead of causing a
+  // freeze in that exact frame.
   function makeComet(card) {
-    const el = document.createElement("div");
-    el.className = "lie-comet";
-    el.innerHTML = '<div class="t"></div><div class="o"></div>';
+    const comet = document.createElement("div");
+    comet.className = "lie-comet";
+    comet.innerHTML = '<div class="t"></div><div class="o"></div>';
     if (orbArt) {
-      const o = el.lastChild;
-      o.className = "o art";
-      const img = document.createElement("img");
-      img.src = orbArt;
-      o.appendChild(img);
+      const orb = comet.lastChild;
+      orb.className = "o art";
+      const image = document.createElement("img");
+      image.src = orbArt;
+      orb.appendChild(image);
     }
-    const r0 = card.getBoundingClientRect();
-    const side = r0.left + r0.width / 2 < innerWidth / 2 ? 1.25 : -0.25;
-    el._sx = innerWidth * side;            // enter from the emptier side...
-    el._sy = innerHeight * 1.3;            // ...and from below the viewer
-    el._smax = (2.3 * Math.max(innerWidth, innerHeight)) / 120;
-    el.style.opacity = "0.01";
-    el.style.transform =
-      `translate(${el._sx}px,${el._sy}px) scale(${el._smax})`;
-    document.body.appendChild(el);
-    return el;
+    // The orb enters from a bottom corner of the SCREEN -- from beside and
+    // below the viewer -- choosing whichever side has more empty room.
+    const cardBox = card.getBoundingClientRect();
+    const cardIsOnLeft = cardBox.left + cardBox.width / 2 < innerWidth / 2;
+    comet.startX = innerWidth * (cardIsOnLeft ? 1.25 : -0.25);
+    comet.startY = innerHeight * 1.3;
+    // At its closest, the orb is 2.3x the screen's larger dimension --
+    // "it just passed my shoulder" size. (120 = the orb's base pixel size.)
+    comet.maxScale = (2.3 * Math.max(innerWidth, innerHeight)) / 120;
+    comet.style.opacity = "0.01";
+    comet.style.transform =
+      `translate(${comet.startX}px,${comet.startY}px) scale(${comet.maxScale})`;
+    document.body.appendChild(comet);
+    return comet;
   }
 
-  // BUTTER RULE: no JavaScript moves anything per-frame. The whole flight
-  // path is computed up front into keyframes and handed to the browser's
-  // compositor thread (element.animate), which keeps playing at full frame
-  // rate even when LinkedIn's main thread stalls completely.
-  function flyby(card, dur, onImpact, prepped) {
-    const el = prepped || makeComet(card);
-    const trail = el.firstChild;
-    const sx = el._sx;
-    const sy = el._sy;
-    const smax = el._smax;
-    const K = 9;                           // depth: z runs 1 -> 1+K
-    const zEnd = 1 / (1 + K);
-    const r = card.getBoundingClientRect();
-    const tx = r.left + r.width / 2;
-    const ty = r.top + r.height / 2;
-    const kf = [];
-    const trailKf = [];
-    const STEPS = 40;
-    for (let i = 0; i <= STEPS; i++) {
-      const t = i / STEPS;
-      // The 1/z curve parks the orb at the post well before the flight
-      // time is up; compressing t so p reaches ~0.05 exactly at t=1 keeps
-      // it moving every single frame until the detonation.
-      const u = Math.pow(t * 0.755, 1.5);
-      const z = 1 / (1 + K * u);                 // 1 (at your ear) -> 1/10
-      const p = (z - zEnd) / (1 - zEnd);         // same curve, mapped 1 -> 0
-      const x = tx + (sx - tx) * p;
-      const y = ty + (sy - ty) * p;
-      const s = Math.max(0.5, smax * p);
-      const a = Math.atan2(ty - y, tx - x) || 0;
-      kf.push({
-        transform: `translate(${x}px,${y}px) rotate(${a}rad) scale(${s})`,
-        opacity: t < 0.04 ? t / 0.04 : 1,
+  // THE STRIKE: the orb rips past the viewer and slams into the post.
+  // Both its position and its size follow a camera-style 1/depth curve,
+  // which is what makes it read as "flying away from my head" rather
+  // than just shrinking. The whole flight is precomputed into keyframes
+  // (see the butter rule at the top of the file).
+  function flyby(card, durationMs, onImpact, prebuiltComet) {
+    const comet = prebuiltComet || makeComet(card);
+    const trail = comet.firstChild;
+
+    const cardBox = card.getBoundingClientRect();
+    const targetX = cardBox.left + cardBox.width / 2;
+    const targetY = cardBox.top + cardBox.height / 2;
+
+    const DEPTH_GAIN = 9;   // how far away the orb ends up (1 -> 1/10 size)
+    const depthAtEnd = 1 / (1 + DEPTH_GAIN);
+
+    const orbFrames = [];
+    const trailFrames = [];
+    const FRAME_COUNT = 40;
+    for (let i = 0; i <= FRAME_COUNT; i++) {
+      const timeFraction = i / FRAME_COUNT;
+      // Two shaping tricks on time:
+      //  * ^1.5 holds the huge close-up for a beat, then whooshes;
+      //  * *0.755 cuts the tail where the 1/depth curve would leave the
+      //    orb parked at the post doing nothing -- it now moves every
+      //    frame right up to the detonation.
+      const shapedTime = Math.pow(timeFraction * 0.755, 1.5);
+      const depth = 1 / (1 + DEPTH_GAIN * shapedTime);
+      // "closeness" runs 1 (at your ear) -> 0 (arrived at the post) and
+      // drives position, size, and how strong the light trail is.
+      const closeness = (depth - depthAtEnd) / (1 - depthAtEnd);
+      const x = targetX + (comet.startX - targetX) * closeness;
+      const y = targetY + (comet.startY - targetY) * closeness;
+      const scale = Math.max(0.5, comet.maxScale * closeness);
+      const headingAngle = Math.atan2(targetY - y, targetX - x) || 0;
+      orbFrames.push({
+        transform:
+          `translate(${x}px,${y}px) rotate(${headingAngle}rad) scale(${scale})`,
+        opacity: timeFraction < 0.04 ? timeFraction / 0.04 : 1,
       });
-      trailKf.push({ opacity: 0.25 + 0.75 * p });  // long smear near, dot far
+      trailFrames.push({ opacity: 0.25 + 0.75 * closeness });
     }
-    const anim = el.animate(kf,
-      { duration: dur, easing: "linear", fill: "forwards" });
-    trail.animate(trailKf,
-      { duration: dur, easing: "linear", fill: "forwards" });
-    anim.onfinish = () => {
-      // Impact: orb gone, explosion on, hole punched, pieces flying --
-      // one continuous motion with no timer gap.
-      el.remove();
-      detonate(tx, ty);
+
+    const flight = comet.animate(orbFrames,
+      { duration: durationMs, easing: "linear", fill: "forwards" });
+    trail.animate(trailFrames,
+      { duration: durationMs, easing: "linear", fill: "forwards" });
+    flight.onfinish = () => {
+      // Impact happens the moment the flight ends -- orb gone, explosion
+      // on, hole punched -- one continuous motion with no timer gap.
+      comet.remove();
+      detonate(targetX, targetY);
       if (onImpact) onImpact();
     };
   }
 
-  // The explosion at the moment the orb lands: core flash + shockwave
-  // rings + a fan of rays, and the whole page shudders from the hit.
-  function detonate(x, y) {
-    const d = document.createElement("div");
-    d.className = "lie-det";
-    d.style.left = x + "px";
-    d.style.top = y + "px";
+  // The explosion at the moment the orb lands: core flash, two shockwave
+  // rings, a fan of rays at random angles, and the page shudders.
+  function detonate(screenX, screenY) {
+    const blast = document.createElement("div");
+    blast.className = "lie-det";
+    blast.style.left = screenX + "px";
+    blast.style.top = screenY + "px";
     let html = '<div class="core"></div><div class="ring"></div>' +
       '<div class="ring late"></div>';
     for (let i = 0; i < 12; i++) {
       html += `<div class="ray" style="--a:${Math.round(Math.random() * 360)}deg;` +
         `animation-delay:${Math.round(Math.random() * 90)}ms"></div>`;
     }
-    d.innerHTML = html;
-    document.body.appendChild(d);
+    blast.innerHTML = html;
+    document.body.appendChild(blast);
     document.body.classList.add("lie-shake");
     setTimeout(() => {
-      d.remove();
+      blast.remove();
       document.body.classList.remove("lie-shake");
     }, 800);
   }
 
-  function conjure(ms) {
+  // THE CONJURING: the blue/red/purple wash over the whole tab, plus the
+  // conjuring audio. Runs for the given duration, ending on impact.
+  function conjure(durationMs) {
     if (document.querySelector(".lie-charge")) return;   // one at a time
-    const c = document.createElement("div");
-    c.className = "lie-charge";
-    c.style.setProperty("--lieDur", ms + "ms");
-    c.innerHTML = '<div class="b"></div><div class="r"></div><div class="p"></div>';
-    document.body.appendChild(c);
-    setTimeout(() => c.remove(), ms + 200);
+    const wash = document.createElement("div");
+    wash.className = "lie-charge";
+    wash.style.setProperty("--lieDur", durationMs + "ms");
+    wash.innerHTML =
+      '<div class="b"></div><div class="r"></div><div class="p"></div>';
+    document.body.appendChild(wash);
+    setTimeout(() => wash.remove(), durationMs + 200);
     playSound("conjure", 0.7);
   }
 
+  // Punches the hole through the post. Oversized (1.75x the card) so its
+  // black core blots out the whole post, cracks spilling past the edges.
+  function hole(card) {
+    if (card.querySelector(":scope > .lie-hole")) return;
+    card.style.position = "relative";
+    const holePunch = document.createElement("div");
+    holePunch.className = "lie-hole";
+    holePunch.style.width = card.offsetWidth * 1.75 + "px";
+    holePunch.style.height = card.offsetHeight * 1.75 + "px";
+    card.appendChild(holePunch);
+  }
+
+  // THE SHATTER. Builds the punched-out material of the post as a set of
+  // randomized pieces -- invisible for now -- and returns an ignite()
+  // function that reveals them and blows them apart at impact.
+  //
+  // Why build early: cloning a card into a dozen pieces is the most
+  // expensive moment of the whole show. It happens during the calm loom
+  // (one piece per frame), and the pieces sit painted-but-invisible so
+  // the crash frame only flips one opacity value.
+  function shatter(card) {
+    const cardWidth = card.offsetWidth;
+    const cardHeight = card.offsetHeight;
+
+    const wreckage = document.createElement("div");
+    wreckage.className = "lie-burst";
+    // opacity 0.001 instead of visibility:hidden -- an element that is
+    // technically visible gets DRAWN by the browser, which is exactly the
+    // pre-warming we want. Position it over the card now; re-pinned at
+    // impact in case the feed scrolled meanwhile.
+    wreckage.style.opacity = "0.001";
+    const cardBoxNow = card.getBoundingClientRect();
+    wreckage.style.left = cardBoxNow.left + "px";
+    wreckage.style.top = cardBoxNow.top + "px";
+    wreckage.style.width = cardBoxNow.width + "px";
+    wreckage.style.height = cardBoxNow.height + "px";
+
+    // A clean copy of the post to cut pieces from: our own overlays and
+    // any <video>/<iframe> (they would render as dead boxes) removed.
+    const cleanCopy = card.cloneNode(true);
+    cleanCopy.querySelectorAll(
+      ".lie-fx,.lie-hole,.lie-burst,.lie-shard,.lie-spark,video,iframe"
+    ).forEach((element) => element.remove());
+    cleanCopy.removeAttribute("data-lie-verdict");
+
+    // THE FRACTURE. 6-8 spokes fan out from a jittered impact point;
+    // every vertex sits at its own random radius, and most sectors crack
+    // again partway along -- no two shatters are alike. All radii stop
+    // near the hole's rim: the pieces are the punched-out material only,
+    // the rest of the card stays where it is.
+    // (Coordinates are in % of the card, for CSS clip-path polygons.)
+    const impactX = 50 + Math.random() * 24 - 12;
+    const impactY = 50 + Math.random() * 24 - 12;
+    const spokeCount = 6 + Math.floor(Math.random() * 3);
+    const spokes = [];
+    for (let i = 0; i < spokeCount; i++) {
+      spokes.push({
+        angle: ((i + Math.random() * 0.6 - 0.3) / spokeCount) * 2 * Math.PI,
+        innerRadius: 14 + Math.random() * 18,
+        outerRadius: 40 + Math.random() * 26,
+      });
+    }
+    spokes.push(spokes[0]);  // close the fan
+    const pointAt = (angle, radius) =>
+      impactX + Math.cos(angle) * radius + "% " +
+      (impactY + Math.sin(angle) * radius) + "%";
+
+    const chunks = [];
+    const buildChunk = (polygon, midAngle, isInnerChunk) => {
+      const chunk = document.createElement("div");
+      chunk.className = "lie-piece";
+      chunk.style.clipPath = polygon;
+      const face = cleanCopy.cloneNode(true);
+      face.style.cssText =
+        `width:${cardWidth}px;height:${cardHeight}px;margin:0;` +
+        `pointer-events:none;`;
+      chunk.appendChild(face);
+      wreckage.appendChild(chunk);
+
+      // Three clean fates, no diagonal arcs: a chunk either DROPS straight
+      // down under full gravity, or is blasted straight OUT to the left or
+      // right -- so fast that gravity barely bends it before it exits.
+      // Which side it takes comes from where it sits around the blast.
+      let speedX;
+      let speedY;
+      let gravityFactor;
+      if (isInnerChunk || Math.random() < 0.3) {     // straight down
+        speedX = Math.random() * 80 - 40;
+        speedY = 120 + Math.random() * 280;
+        gravityFactor = 1;
+      } else if (Math.cos(midAngle) < 0) {           // out to the left
+        speedX = -(900 + Math.random() * 800);
+        speedY = Math.random() * 120 - 60;
+        gravityFactor = 0.22;
+      } else {                                       // out to the right
+        speedX = 900 + Math.random() * 800;
+        speedY = Math.random() * 120 - 60;
+        gravityFactor = 0.22;
+      }
+      chunks.push({
+        el: chunk, speedX, speedY, gravityFactor,
+        spin: (Math.random() < 0.5 ? -1 : 1) * (100 + Math.random() * 380),
+      });
+    };
+
+    // Plan every piece's outline first...
+    const plans = [];
+    for (let i = 0; i < spokeCount; i++) {
+      const spokeA = spokes[i];
+      const spokeB = spokes[i + 1];
+      const midAngle = (spokeA.angle + (i + 1 === spokeCount
+        ? spokeA.angle + (2 * Math.PI) / spokeCount : spokeB.angle)) / 2;
+      const innerMidRadius =
+        (spokeA.innerRadius + spokeB.innerRadius) / 2 *
+        (0.85 + Math.random() * 0.6);
+      const outerMidRadius =
+        (spokeA.outerRadius + spokeB.outerRadius) / 2 *
+        (0.95 + Math.random() * 0.35);
+      if (Math.random() < 0.75) {
+        // This sector cracks in two: a small inner chunk and an outer one.
+        plans.push([`polygon(${impactX}% ${impactY}%, ` +
+          `${pointAt(spokeA.angle, spokeA.innerRadius)}, ` +
+          `${pointAt(midAngle, innerMidRadius)}, ` +
+          `${pointAt(spokeB.angle, spokeB.innerRadius)})`, midAngle, true]);
+        plans.push([`polygon(${pointAt(spokeA.angle, spokeA.innerRadius)}, ` +
+          `${pointAt(midAngle, innerMidRadius)}, ` +
+          `${pointAt(spokeB.angle, spokeB.innerRadius)}, ` +
+          `${pointAt(spokeB.angle, spokeB.outerRadius)}, ` +
+          `${pointAt(midAngle, outerMidRadius)}, ` +
+          `${pointAt(spokeA.angle, spokeA.outerRadius)})`, midAngle, false]);
+      } else {
+        // This sector stays whole.
+        plans.push([`polygon(${impactX}% ${impactY}%, ` +
+          `${pointAt(spokeA.angle, spokeA.outerRadius)}, ` +
+          `${pointAt(midAngle, outerMidRadius)}, ` +
+          `${pointAt(spokeB.angle, spokeB.outerRadius)})`, midAngle, false]);
+      }
+    }
+    document.body.appendChild(wreckage);
+    // ...then build ONE piece per frame. Cloning them all at once would
+    // visibly stall the conjure; spread out, no frame pays for more than
+    // one clone, and the whole set is ready long before impact.
+    (function buildNext(i) {
+      if (i >= plans.length) return;
+      buildChunk(plans[i][0], plans[i][1], plans[i][2]);
+      requestAnimationFrame(() => buildNext(i + 1));
+    })(0);
+
+    return function ignite() {
+      // Pin the wreckage exactly over the card as it sits RIGHT NOW.
+      const cardBox = card.getBoundingClientRect();
+      wreckage.style.left = cardBox.left + "px";
+      wreckage.style.top = cardBox.top + "px";
+      wreckage.style.width = cardBox.width + "px";
+      wreckage.style.height = cardBox.height + "px";
+      wreckage.style.opacity = "1";
+
+      // Butter rule again: integrate each chunk's whole flight (impulse +
+      // gravity + spin) into keyframes NOW and let the compositor play
+      // them. A chunk's animation simply ends where it exits the tab.
+      const GRAVITY = 2600;             // px per second, per second
+      const TICK = 1 / 30;              // seconds per simulated step
+      for (const chunk of chunks) {
+        const flightFrames = [];
+        let x = 0;
+        let y = 0;
+        let spinDeg = 0;
+        let fallSpeed = chunk.speedY;
+        for (let step = 0; step < 96; step++) {      // up to ~3.2s of flight
+          flightFrames.push({ transform:
+            `translate(${x}px,${y}px) rotate(${spinDeg}deg)` });
+          fallSpeed += GRAVITY * chunk.gravityFactor * TICK;
+          x += chunk.speedX * TICK;
+          y += fallSpeed * TICK;
+          spinDeg += chunk.spin * TICK;
+          const belowTab = cardBox.top + y > innerHeight + 260;
+          const pastSides = Math.abs(x) > innerWidth + 300;
+          if (belowTab || pastSides) break;
+        }
+        flightFrames.push({ transform:
+          `translate(${x}px,${y}px) rotate(${spinDeg}deg)` });
+        const flight = chunk.el.animate(flightFrames,
+          { duration: (flightFrames.length - 1) * TICK * 1000,
+            easing: "linear", fill: "forwards" });
+        flight.onfinish = () => chunk.el.remove();
+      }
+      setTimeout(() => wreckage.remove(), 3400);
+    };
+  }
+
+  // Small black chips and violet embers spilling out of the fresh hole,
+  // stretched over ~3 seconds to ride the blast audio's rumble tail.
+  function debris(card) {
+    const sprinkle = (className, count, decorate) => {
+      for (let i = 0; i < count; i++) {
+        const bit = document.createElement("div");
+        bit.className = className;
+        bit.style.left = 50 + (Math.random() * 26 - 13) + "%";
+        bit.style.top = 50 + (Math.random() * 18 - 9) + "%";
+        decorate(bit);
+        card.appendChild(bit);
+        setTimeout(() => bit.remove(), 3600);
+      }
+    };
+    sprinkle("lie-shard", 12, (bit) => {
+      const size = 7 + Math.random() * 15;
+      bit.style.width = size + "px";
+      bit.style.height = size * (0.6 + Math.random() * 0.8) + "px";
+      bit.style.setProperty("--dx", (Math.random() * 260 - 130) + "px");
+      bit.style.setProperty("--rot", (Math.random() * 760 - 380) + "deg");
+      bit.style.animationDuration = 1.4 + Math.random() * 1.3 + "s";
+      bit.style.animationDelay = Math.random() * 0.9 + "s";
+    });
+    sprinkle("lie-spark", 10, (bit) => {
+      const angle = Math.random() * 2 * Math.PI;
+      const distance = 90 + Math.random() * 190;
+      bit.style.setProperty("--dx", Math.cos(angle) * distance + "px");
+      bit.style.setProperty("--dy", (Math.sin(angle) * distance - 40) + "px");
+      bit.style.animationDuration = 0.6 + Math.random() * 1.1 + "s";
+      bit.style.animationDelay = Math.random() * 0.7 + "s";
+    });
+  }
+
   // ------------------------------------------------------------------
-  // DECIDING WHAT DIES. A post is identified by its first 200 characters
-  // (its "key"), so the same post seen twice -- LinkedIn re-renders cards
-  // as you scroll -- keeps one verdict and is never animated twice.
+  // DECIDING WHAT DIES.
   // ------------------------------------------------------------------
 
   // WHO PULLS THE TRIGGER -- flip this one word to switch versions:
   //   "killwords"  only the KILL list below destroys (AI, YC, Claude...)
   //   "model"      the trained model's slop verdicts destroy too
   // Either way the model scores every post and stamps its opinion on the
-  // card as data-lie-verdict (handy in DevTools).
+  // card as data-lie-verdict (right-click a post > Inspect to see it).
   const MODE = "killwords";
 
   // THE KILL LIST: any post mentioning one of these is destroyed on
-  // sight, in both modes.
+  // sight, in both modes. Add or remove lines to taste.
   const KILL = [
-    { re: /\bA\.?I\.?\b/, label: "says AI" },
-    { re: /y\s*combinator|\bYC\b/, label: "Y Combinator" },
-    { re: /claude/i, label: "Claude" },
-    { re: /GPT/i, label: "GPT" },
-    { re: /OpenAI/i, label: "OpenAI" },
-    { re: /anthropic/i, label: "Anthropic" },
-    { re: /\bLLMs?\b/, label: "LLM" },
-    { re: /agentic/i, label: "agentic" },
-    { re: /copilot/i, label: "Copilot" },
-    { re: /gemini/i, label: "Gemini" },
+    { pattern: /\bA\.?I\.?\b/, label: "says AI" },
+    { pattern: /y\s*combinator|\bYC\b/, label: "Y Combinator" },
+    { pattern: /claude/i, label: "Claude" },
+    { pattern: /GPT/i, label: "GPT" },
+    { pattern: /OpenAI/i, label: "OpenAI" },
+    { pattern: /anthropic/i, label: "Anthropic" },
+    { pattern: /\bLLMs?\b/, label: "LLM" },
+    { pattern: /agentic/i, label: "agentic" },
+    { pattern: /copilot/i, label: "Copilot" },
+    { pattern: /gemini/i, label: "Gemini" },
   ];
 
+  // A post is identified by its first 200 characters (its "key"). LinkedIn
+  // constantly destroys and re-creates card elements as you scroll; the
+  // key is how the same post keeps one verdict and one show forever.
   const verdicts = new Map();   // key -> the decision for that post
   const asked = new Set();      // keys already sent to the model
   const animated = new Set();   // keys that already had their show
-  let firing = false;  // one spectacle at a time; the next slop post waits
-  let serverDown = false;
+  let firing = false;   // one spectacle at a time; the next slop post waits
+  let scorerWasDown = false;
 
-  const cardOf = (n) => {
-    const li = n.closest("[role='listitem']");
-    if (li) return li;
-    for (const sel of CARD_SELS) {
-      const c = n.closest(sel);
-      if (c) return c;
+  // Walks up from a text node to the post card that contains it.
+  const cardOf = (textNode) => {
+    const listItem = textNode.closest("[role='listitem']");
+    if (listItem) return listItem;
+    for (const selector of POST_CARD_SELECTORS) {
+      const match = textNode.closest(selector);
+      if (match) return match;
     }
     return null;
   };
 
-  const inView = (el) => {
-    const r = el.getBoundingClientRect();
-    return r.bottom > 0 && r.top < innerHeight && r.height > 0;
+  const isOnScreen = (element) => {
+    const box = element.getBoundingClientRect();
+    return box.bottom > 0 && box.top < innerHeight && box.height > 0;
   };
-
-  function hole(card) {
-    if (card.querySelector(":scope > .lie-hole")) return;
-    card.style.position = "relative";
-    const h = document.createElement("div");
-    h.className = "lie-hole";
-    // The hole stretches to the post's own shape, oversized so its black
-    // core (~55% of the artwork) blots out the WHOLE post -- tall image
-    // posts included -- with the cracks spilling past the edges.
-    h.style.width = card.offsetWidth * 1.75 + "px";
-    h.style.height = card.offsetHeight * 1.75 + "px";
-    card.appendChild(h);
-  }
-
-  // Builds the pieces HIDDEN and hands back an ignite() function. Cloning
-  // a card into a dozen pieces is the most expensive moment of the whole
-  // show, so it happens during the strike (600ms early), and the crash
-  // frame only has to flip them visible and start the physics.
-  function shatter(card) {
-    const w = card.offsetWidth;
-    const h = card.offsetHeight;
-    const wrap = document.createElement("div");
-    wrap.className = "lie-burst";
-    // Invisible but PAINTED (unlike visibility:hidden): the browser
-    // rasterizes every piece ahead of time, so revealing them at impact
-    // costs one opacity flip instead of a dozen rasters in one frame.
-    // Position now, re-pin at impact in case the feed scrolled meanwhile.
-    wrap.style.opacity = "0.001";
-    const v0 = card.getBoundingClientRect();
-    wrap.style.left = v0.left + "px";
-    wrap.style.top = v0.top + "px";
-    wrap.style.width = v0.width + "px";
-    wrap.style.height = v0.height + "px";
-    const src = card.cloneNode(true);
-    src.querySelectorAll(
-      ".lie-fx,.lie-hole,.lie-burst,.lie-shard,.lie-spark,video,iframe"
-    ).forEach((e) => e.remove());
-    src.removeAttribute("data-lie-verdict");
-
-    // The pieces are the PUNCHED-OUT MATERIAL: the fracture polygons only
-    // cover the hole's footprint at the card's center, so what flies is
-    // exactly the chunk of post the orb blew out -- the rest of the card
-    // stays where it is, around the new hole. 6-8 spokes fan out from a
-    // jittered impact point, every vertex at its own random radius, and
-    // most sectors crack again partway -- no two shatters are alike.
-    const cx = 50 + Math.random() * 24 - 12;
-    const cy = 50 + Math.random() * 24 - 12;
-    const N = 6 + Math.floor(Math.random() * 3);
-    const spokes = [];
-    for (let i = 0; i < N; i++) {
-      spokes.push({
-        a: ((i + Math.random() * 0.6 - 0.3) / N) * 2 * Math.PI,
-        rIn: 14 + Math.random() * 18,     // vertex radii are per-spoke
-        rOut: 40 + Math.random() * 26,    // ...and stop at the hole's rim
-      });
-    }
-    spokes.push(spokes[0]);  // close the fan
-    const pt = (a, rad) =>
-      cx + Math.cos(a) * rad + "% " + (cy + Math.sin(a) * rad) + "%";
-    const parts = [];
-    const piece = (poly, am, slow) => {
-      const p = document.createElement("div");
-      p.className = "lie-piece";
-      p.style.clipPath = poly;
-      const c = src.cloneNode(true);
-      c.style.cssText =
-        `width:${w}px;height:${h}px;margin:0;pointer-events:none;`;
-      p.appendChild(c);
-      wrap.appendChild(p);
-      // Three clean fates, no diagonal arcs: a chunk either DROPS straight
-      // down under full gravity, or is blasted straight OUT to the left or
-      // right -- so fast that gravity barely bends it before it exits.
-      // Which side it takes comes from where it sits around the blast.
-      let vx;
-      let vy;
-      let g;
-      if (slow || Math.random() < 0.3) {           // straight down
-        vx = Math.random() * 80 - 40;
-        vy = 120 + Math.random() * 280;
-        g = 1;
-      } else if (Math.cos(am) < 0) {               // out to the left
-        vx = -(900 + Math.random() * 800);
-        vy = Math.random() * 120 - 60;
-        g = 0.22;
-      } else {                                     // out to the right
-        vx = 900 + Math.random() * 800;
-        vy = Math.random() * 120 - 60;
-        g = 0.22;
-      }
-      parts.push({
-        el: p, vx, vy, g,
-        w: (Math.random() < 0.5 ? -1 : 1) * (100 + Math.random() * 380),
-      });
-    };
-    const queue = [];
-    for (let i = 0; i < N; i++) {
-      const s0 = spokes[i];
-      const s1 = spokes[i + 1];
-      const am = (s0.a + (i + 1 === N ? s0.a + (2 * Math.PI) / N : s1.a)) / 2;
-      const rm = (s0.rIn + s1.rIn) / 2 * (0.85 + Math.random() * 0.6);
-      const ro = (s0.rOut + s1.rOut) / 2 * (0.95 + Math.random() * 0.35);
-      if (Math.random() < 0.75) {
-        queue.push([`polygon(${cx}% ${cy}%, ${pt(s0.a, s0.rIn)}, ` +
-          `${pt(am, rm)}, ${pt(s1.a, s1.rIn)})`, am, true]);
-        queue.push([`polygon(${pt(s0.a, s0.rIn)}, ${pt(am, rm)}, ` +
-          `${pt(s1.a, s1.rIn)}, ${pt(s1.a, s1.rOut)}, ` +
-          `${pt(am, ro)}, ${pt(s0.a, s0.rOut)})`, am, false]);
-      } else {
-        queue.push([`polygon(${cx}% ${cy}%, ${pt(s0.a, s0.rOut)}, ` +
-          `${pt(am, ro)}, ${pt(s1.a, s1.rOut)})`, am, false]);
-      }
-    }
-    document.body.appendChild(wrap);
-    // Cloning a card a dozen times in one go visibly stalls the conjure,
-    // so build ONE piece per frame -- the whole set is ready long before
-    // impact, and no single frame pays for more than one clone.
-    (function buildNext(i) {
-      if (i >= queue.length) return;
-      piece(queue[i][0], queue[i][1], queue[i][2]);
-      requestAnimationFrame(() => buildNext(i + 1));
-    })(0);
-
-    return function ignite() {
-      // Pin the (fixed-position) wreckage overlay exactly over the card
-      // as it sits on screen RIGHT NOW, then let physics take it.
-      const view = card.getBoundingClientRect();
-      wrap.style.left = view.left + "px";
-      wrap.style.top = view.top + "px";
-      wrap.style.width = view.width + "px";
-      wrap.style.height = view.height + "px";
-      wrap.style.opacity = "1";
-
-      // Same butter rule as the flyby: integrate each chunk's whole arc
-      // (blast impulse + gravity) into keyframes NOW and let the
-      // compositor thread play them -- main-thread stalls cannot stutter
-      // the wreckage. A piece's animation ends when it exits the tab.
-      const G = 2600;                 // px/s^2 -- gravity does the ending
-      const DT = 1 / 30;
-      for (const q of parts) {
-        const kf = [];
-        let x = 0;
-        let y = 0;
-        let rot = 0;
-        let vy = q.vy;
-        for (let i = 0; i < 96; i++) {          // up to ~3.2s of flight
-          kf.push({ transform:
-            `translate(${x}px,${y}px) rotate(${rot}deg)` });
-          vy += G * q.g * DT;
-          x += q.vx * DT;
-          y += vy * DT;
-          rot += q.w * DT;
-          if (view.top + y > innerHeight + 260 ||
-              Math.abs(x) > innerWidth + 300) break;
-        }
-        kf.push({ transform: `translate(${x}px,${y}px) rotate(${rot}deg)` });
-        const anim = q.el.animate(kf,
-          { duration: (kf.length - 1) * DT * 1000,
-            easing: "linear", fill: "forwards" });
-        anim.onfinish = () => q.el.remove();
-      }
-      setTimeout(() => wrap.remove(), 3400);
-    };
-  }
-
-  function debris(card) {
-    const spawn = (cls, n, make) => {
-      for (let i = 0; i < n; i++) {
-        const d = document.createElement("div");
-        d.className = cls;
-        d.style.left = 50 + (Math.random() * 26 - 13) + "%";
-        d.style.top = 50 + (Math.random() * 18 - 9) + "%";
-        make(d);
-        card.appendChild(d);
-        setTimeout(() => d.remove(), 3600);
-      }
-    };
-    spawn("lie-shard", 12, (d) => {
-      const w = 7 + Math.random() * 15;
-      d.style.width = w + "px";
-      d.style.height = w * (0.6 + Math.random() * 0.8) + "px";
-      d.style.setProperty("--dx", (Math.random() * 260 - 130) + "px");
-      d.style.setProperty("--rot", (Math.random() * 760 - 380) + "deg");
-      d.style.animationDuration = 1.4 + Math.random() * 1.3 + "s";
-      d.style.animationDelay = Math.random() * 0.9 + "s";
-    });
-    spawn("lie-spark", 10, (d) => {
-      const a = Math.random() * 2 * Math.PI;
-      const r = 90 + Math.random() * 190;
-      d.style.setProperty("--dx", Math.cos(a) * r + "px");
-      d.style.setProperty("--dy", (Math.sin(a) * r - 40) + "px");
-      d.style.animationDuration = 0.6 + Math.random() * 1.1 + "s";
-      d.style.animationDelay = Math.random() * 0.7 + "s";
-    });
-  }
 
   // ------------------------------------------------------------------
   // THE FULL SEQUENCE. nuke() is the conductor: it checks that this post
   // should (still) get the show, then schedules every beat on one
   // timeline matched to the audio.
   // ------------------------------------------------------------------
-  function nuke(card, key, v) {
-    if (card.querySelector(":scope > .lie-hole")) return;    // already done
-    if (card.querySelector(":scope > .lie-fx")) return;      // mid-animation
-    if (animated.has(key)) { hole(card); return; }           // seen before:
-                                 // LinkedIn re-rendered the card, so just
-                                 // put the hole back without re-animating
-    if (!inView(card)) return;   // fire only once it is actually on screen
-    if (firing) return;          // another nuke is mid-flight; retry next tick
+  function nuke(card, key) {
+    if (card.querySelector(":scope > .lie-hole")) return;   // already done
+    if (card.querySelector(":scope > .lie-fx")) return;     // mid-animation
+    if (animated.has(key)) {
+      // This post already had its show; LinkedIn just re-created its card
+      // element. Put the hole back without re-animating.
+      hole(card);
+      return;
+    }
+    if (!isOnScreen(card)) return;  // fire only when actually visible
+    if (firing) return;             // another nuke is mid-flight; next tick
     firing = true;
     animated.add(key);
+
     card.style.position = "relative";
-    const fx = document.createElement("div");
-    fx.className = "lie-fx";
-    card.appendChild(fx);
-    // Matched to the scene audio: incantation ends ~2.2s. Then the orb
-    // soars BEHIND the viewer (only its light rising from the bottom of
-    // the screen) while the whoosh plays, and at 3.4s it rips past and
-    // slams into the post in under a second. Impact at 4.2s.
-    const loomAt = 2200;
-    const flyAt = 3600;     // the strike is the last 600ms before impact
-    const impactAt = 3700;  // blast clip's crash peak sits 0.5s in -> 4200
-    const holeAt = 4200;
+    const dimLayer = document.createElement("div");
+    dimLayer.className = "lie-fx";
+    card.appendChild(dimLayer);
+
+    // The timeline, matched to the audio: the incantation ends ~2.2s in,
+    // the blast clip's crash peak sits 0.5s into that file, so starting
+    // it at 3.7s lands the BANG exactly on the 4.2s impact.
+    const loomAt = 2200;    // orb behind you, light rising
+    const flyAt = 3600;     // the strike: the last 600ms before impact
+    const impactSoundAt = 3700;
+    const impactAt = 4200;
     const doneAt = 4500;
-    conjure(holeAt);   // page-wide blue+red merging to purple, ends on impact
-    let loom = null;
-    let ignite = null;
+
+    conjure(impactAt);      // blue+red merging to purple, ends on impact
+
+    let loomLight = null;
+    let igniteWreckage = null;
     let comet = null;
     setTimeout(() => {
-      loom = document.createElement("div");
-      loom.className = "lie-loom";
-      loom.style.animationDuration = flyAt - loomAt + "ms";
-      document.body.appendChild(loom);
-      ignite = shatter(card);   // build the pieces now, hidden, while the
-                                // screen is calm -- cheap crash frame later
-      comet = makeComet(card);  // and park the orb offscreen, pre-rendered
+      loomLight = document.createElement("div");
+      loomLight.className = "lie-loom";
+      loomLight.style.animationDuration = flyAt - loomAt + "ms";
+      document.body.appendChild(loomLight);
+      igniteWreckage = shatter(card);  // build the pieces now, hidden,
+                                       // while the screen is calm
+      comet = makeComet(card);         // park the orb offscreen, pre-drawn
     }, loomAt);
     setTimeout(() => {
-      if (loom) loom.remove();
+      if (loomLight) loomLight.remove();
       // The flight itself triggers the impact, so the explosion lands in
       // the exact frame the orb arrives -- never a timer-gap freeze.
-      flyby(card, holeAt - flyAt, () => {
+      flyby(card, impactAt - flyAt, () => {
         hole(card);
-        if (ignite) ignite();   // reveal the pieces and blow them apart
+        if (igniteWreckage) igniteWreckage();
         setTimeout(() => debris(card), 120);  // spawn off the impact frame
       }, comet);
     }, flyAt);
-    setTimeout(() => playSound("impact", 0.8), impactAt);
-    setTimeout(() => { fx.remove(); firing = false; }, doneAt);
+    setTimeout(() => playSound("impact", 0.8), impactSoundAt);
+    setTimeout(() => { dimLayer.remove(); firing = false; }, doneAt);
   }
 
   // ------------------------------------------------------------------
   // THE SCANNER. scan() walks every post currently in the page: known
-  // verdicts are applied (and slop nuked), unknown posts are collected
-  // for scoring. tick() runs it every 1.2 seconds and ships the unknowns
+  // verdicts are applied (and condemned posts nuked), unknown posts are
+  // collected. tick() runs it every 1.2 seconds and ships the unknowns
   // to the model in background.js.
   // ------------------------------------------------------------------
   function scan() {
-    let nodes = [];
-    for (const sel of TEXT_SELS) {
-      nodes = [...document.querySelectorAll(sel)];
-      if (nodes.length) break;
+    let textNodes = [];
+    for (const selector of POST_TEXT_SELECTORS) {
+      textNodes = [...document.querySelectorAll(selector)];
+      if (textNodes.length) break;
     }
-    const fresh = [];
-    for (const n of nodes) {
-      // The shatter pieces are clones of real posts -- the scanner must
-      // never mistake flying wreckage for a post and nuke it again.
-      if (n.closest(".lie-burst")) continue;
-      const text = (n.innerText || "").trim();
-      if (text.length < 40) continue;
+    const unscored = [];
+    for (const textNode of textNodes) {
+      // The shatter pieces are clones of real posts -- never mistake
+      // flying wreckage for a post and nuke it again.
+      if (textNode.closest(".lie-burst")) continue;
+      const text = (textNode.innerText || "").trim();
+      if (text.length < 40) continue;   // too short to judge
       const key = text.slice(0, 200).toLowerCase();
-      const card = cardOf(n);
+      const card = cardOf(textNode);
       if (!card) continue;
-      let v = verdicts.get(key);
-      if (!v) {
-        for (const k of KILL) {
-          if (k.re.test(text)) {
-            v = { slop: true, kill: true, label: k.label, score: 1 };
-            verdicts.set(key, v);
+
+      let verdict = verdicts.get(key);
+      if (!verdict) {
+        for (const rule of KILL) {
+          if (rule.pattern.test(text)) {
+            verdict = { slop: true, kill: true, label: rule.label, score: 1 };
+            verdicts.set(key, verdict);
             break;
           }
         }
       }
-      if (v) {
-        // Visible from DevTools and scripts alike: what was decided.
-        card.dataset.lieVerdict = v.slop
-          ? v.label + " " + v.score.toFixed(2) : "keep";
-        if (v.kill || (MODE === "model" && v.slop)) nuke(card, key, v);
+      if (verdict) {
+        // Stamp the decision on the card, visible in DevTools.
+        card.dataset.lieVerdict = verdict.slop
+          ? verdict.label + " " + verdict.score.toFixed(2) : "keep";
+        const condemned =
+          verdict.kill || (MODE === "model" && verdict.slop);
+        if (condemned) nuke(card, key);
       } else if (!asked.has(key)) {
         asked.add(key);
-        fresh.push({ key, text });
+        unscored.push({ key, text });
       }
     }
-    return fresh;
+    return unscored;
   }
 
   function tick() {
-    // After the extension is reloaded, tabs still run the OLD copy of this
-    // script with no extension behind it. Notice, and shut down quietly.
+    // After the extension is reloaded, open tabs still run the OLD copy
+    // of this script with no extension behind it. Notice, and stop.
     if (!chrome.runtime || !chrome.runtime.id) {
       clearInterval(timer);
       return;
     }
-    // Hands off during a show: scanning reads layout across the whole
-    // feed, and that work on the main thread is exactly what causes
+    // Hands off while a show is playing: scanning reads layout across the
+    // whole feed, and that main-thread work is exactly what causes
     // stutter. The feed can wait four seconds.
     if (firing) return;
-    const fresh = scan();
+    const unscored = scan();
     document.documentElement.dataset.lieScored = String(verdicts.size);
-    if (!fresh.length) return;
+    if (!unscored.length) return;
     try {
-      sendScore(fresh);
+      sendToModel(unscored);
     } catch (e) {
-      clearInterval(timer);   // context died between the check and the call
+      clearInterval(timer);  // context died between the check and the call
     }
   }
 
-  function sendScore(fresh) {
-    chrome.runtime.sendMessage({ type: "score", items: fresh }, (resp) => {
-      if (!resp || !resp.ok) {
-        // Server not running; let these posts be re-asked later.
-        fresh.forEach((f) => asked.delete(f.key));
-        if (!serverDown) {
-          serverDown = true;
+  function sendToModel(unscored) {
+    chrome.runtime.sendMessage({ type: "score", items: unscored }, (reply) => {
+      if (!reply || !reply.ok) {
+        // Model still loading; let these posts be re-asked later.
+        unscored.forEach((item) => asked.delete(item.key));
+        if (!scorerWasDown) {
+          scorerWasDown = true;
           console.info(
             "[LinkedInDestroyer] scorer not ready yet (the in-extension " +
             "model loads on first use; retrying)" +
-            (resp && resp.error ? " -- " + resp.error : "")
+            (reply && reply.error ? " -- " + reply.error : "")
           );
         }
         return;
       }
-      serverDown = false;
-      for (const [k, v] of Object.entries(resp.verdicts)) verdicts.set(k, v);
-      scan(); // apply immediately for anything on screen
+      scorerWasDown = false;
+      for (const [key, verdict] of Object.entries(reply.verdicts)) {
+        verdicts.set(key, verdict);
+      }
+      scan();  // apply immediately for anything on screen
     });
   }
 
