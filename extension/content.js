@@ -310,6 +310,10 @@
     return el;
   }
 
+  // BUTTER RULE: no JavaScript moves anything per-frame. The whole flight
+  // path is computed up front into keyframes and handed to the browser's
+  // compositor thread (element.animate), which keeps playing at full frame
+  // rate even when LinkedIn's main thread stalls completely.
   function flyby(card, dur, onImpact, prepped) {
     const el = prepped || makeComet(card);
     const trail = el.firstChild;
@@ -318,33 +322,41 @@
     const smax = el._smax;
     const K = 9;                           // depth: z runs 1 -> 1+K
     const zEnd = 1 / (1 + K);
-    const t0 = performance.now();
-    (function step(now) {
-      const t = Math.min(1, (now - t0) / dur);
+    const r = card.getBoundingClientRect();
+    const tx = r.left + r.width / 2;
+    const ty = r.top + r.height / 2;
+    const kf = [];
+    const trailKf = [];
+    const STEPS = 40;
+    for (let i = 0; i <= STEPS; i++) {
+      const t = i / STEPS;
       // The 1/z curve parks the orb at the post well before the flight
       // time is up; compressing t so p reaches ~0.05 exactly at t=1 keeps
       // it moving every single frame until the detonation.
       const u = Math.pow(t * 0.755, 1.5);
-      const r = card.getBoundingClientRect();
-      const tx = r.left + r.width / 2;
-      const ty = r.top + r.height / 2;
       const z = 1 / (1 + K * u);                 // 1 (at your ear) -> 1/10
       const p = (z - zEnd) / (1 - zEnd);         // same curve, mapped 1 -> 0
       const x = tx + (sx - tx) * p;
       const y = ty + (sy - ty) * p;
       const s = Math.max(0.5, smax * p);
       const a = Math.atan2(ty - y, tx - x) || 0;
-      el.style.transform =
-        `translate(${x}px,${y}px) rotate(${a}rad) scale(${s})`;
-      el.style.opacity = t < 0.04 ? t / 0.04 : 1;
-      trail.style.opacity = 0.25 + 0.75 * p;     // long smear near, dot far
-      if (t < 1) { requestAnimationFrame(step); return; }
-      // Impact happens THIS frame -- orb gone, explosion on, hole punched,
-      // pieces flying, all in one continuous motion. No timer gap.
+      kf.push({
+        transform: `translate(${x}px,${y}px) rotate(${a}rad) scale(${s})`,
+        opacity: t < 0.04 ? t / 0.04 : 1,
+      });
+      trailKf.push({ opacity: 0.25 + 0.75 * p });  // long smear near, dot far
+    }
+    const anim = el.animate(kf,
+      { duration: dur, easing: "linear", fill: "forwards" });
+    trail.animate(trailKf,
+      { duration: dur, easing: "linear", fill: "forwards" });
+    anim.onfinish = () => {
+      // Impact: orb gone, explosion on, hole punched, pieces flying --
+      // one continuous motion with no timer gap.
       el.remove();
       detonate(tx, ty);
       if (onImpact) onImpact();
-    })(t0);
+    };
   }
 
   // The explosion at the moment the orb lands: core flash + shockwave
@@ -508,7 +520,7 @@
         vy = 80 + Math.random() * 160;
       }
       parts.push({
-        el: p, x: 0, y: 0, rot: 0, vx, vy,
+        el: p, vx, vy,
         w: (Math.random() < 0.5 ? -1 : 1) * (100 + Math.random() * 380),
       });
     };
@@ -550,32 +562,35 @@
       wrap.style.height = view.height + "px";
       wrap.style.opacity = "1";
 
+      // Same butter rule as the flyby: integrate each chunk's whole arc
+      // (blast impulse + gravity) into keyframes NOW and let the
+      // compositor thread play them -- main-thread stalls cannot stutter
+      // the wreckage. A piece's animation ends when it exits the tab.
       const G = 2600;                 // px/s^2 -- gravity does the ending
-      const deadline = performance.now() + 3200;
-      let last = performance.now();
-      (function step(now) {
-        const dt = Math.min(0.05, (now - last) / 1000);
-        last = now;
-        let alive = 0;
-        for (const q of parts) {
-          if (!q.el) continue;
-          q.vy += G * dt;
-          q.x += q.vx * dt;
-          q.y += q.vy * dt;
-          q.rot += q.w * dt;
-          if (view.top + q.y > innerHeight + 260 ||
-              Math.abs(q.x) > innerWidth + 300) {
-            q.el.remove();          // fully out of the tab -- done with it
-            q.el = null;
-            continue;
-          }
-          q.el.style.transform =
-            `translate(${q.x}px,${q.y}px) rotate(${q.rot}deg)`;
-          alive++;
+      const DT = 1 / 30;
+      for (const q of parts) {
+        const kf = [];
+        let x = 0;
+        let y = 0;
+        let rot = 0;
+        let vy = q.vy;
+        for (let i = 0; i < 96; i++) {          // up to ~3.2s of flight
+          kf.push({ transform:
+            `translate(${x}px,${y}px) rotate(${rot}deg)` });
+          vy += G * DT;
+          x += q.vx * DT;
+          y += vy * DT;
+          rot += q.w * DT;
+          if (view.top + y > innerHeight + 260 ||
+              Math.abs(x) > innerWidth + 300) break;
         }
-        if (alive && now < deadline) requestAnimationFrame(step);
-        else wrap.remove();
-      })(last);
+        kf.push({ transform: `translate(${x}px,${y}px) rotate(${rot}deg)` });
+        const anim = q.el.animate(kf,
+          { duration: (kf.length - 1) * DT * 1000,
+            easing: "linear", fill: "forwards" });
+        anim.onfinish = () => q.el.remove();
+      }
+      setTimeout(() => wrap.remove(), 3400);
     };
   }
 
@@ -717,6 +732,10 @@
       clearInterval(timer);
       return;
     }
+    // Hands off during a show: scanning reads layout across the whole
+    // feed, and that work on the main thread is exactly what causes
+    // stutter. The feed can wait four seconds.
+    if (firing) return;
     const fresh = scan();
     document.documentElement.dataset.lieScored = String(verdicts.size);
     if (!fresh.length) return;
