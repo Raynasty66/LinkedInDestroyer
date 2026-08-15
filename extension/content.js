@@ -70,7 +70,7 @@
        nothing on screen but its light rising up from the bottom edge,
        brighter and brighter, until the strike. */
     .lie-loom { position:fixed; inset:0; pointer-events:none;
-      z-index:2147482000; opacity:0; background:
+      will-change:opacity; z-index:2147482000; opacity:0; background:
       radial-gradient(120% 95% at 50% 120%, rgba(233,213,255,.9),
         rgba(168,85,247,.55) 42%, rgba(124,58,237,.25) 62%,
         rgba(124,58,237,0) 75%);
@@ -80,7 +80,7 @@
        of it -- pale lilac low-left, deep violet low-right -- breathe in
        and out over the base glow. Colors only; the orb is still unseen. */
     .lie-loom::after { content:""; position:absolute; inset:0; opacity:0;
-      background:
+      will-change:opacity; background:
       radial-gradient(130% 85% at 16% 114%, rgba(216,180,254,.75),
         rgba(216,180,254,0) 58%),
       radial-gradient(130% 85% at 84% 114%, rgba(107,33,168,.8),
@@ -154,8 +154,9 @@
     .lie-piece { position:absolute; inset:0; background:#fff; overflow:hidden;
       will-change:transform;
       /* drop-shadow hugs the clip-path outline, so each chunk reads as a
-         physical piece with depth even over LinkedIn's white page */
-      filter:drop-shadow(0 7px 16px rgba(0,0,0,.4)); }
+         physical piece with depth even over LinkedIn's white page. Kept
+         SMALL: big soft shadows cost hundreds of ms to rasterize. */
+      filter:drop-shadow(0 3px 4px rgba(0,0,0,.45)); }
 
     /* The destruction rumbles on after impact: chunks of the post tumble
        out of the hole and violet embers spit outward, riding the tail of
@@ -186,6 +187,7 @@
     .lie-charge { position:fixed; inset:0; pointer-events:none;
       z-index:2147482000; }
     .lie-charge > div { position:absolute; inset:0; opacity:0;
+      will-change:transform,opacity;   /* rasterize up front, not mid-show */
       animation-duration:var(--lieDur, 2.2s);
       animation-fill-mode:forwards; animation-timing-function:ease; }
     /* Blue owns the whole left half of the tab, red the whole right, both
@@ -257,6 +259,10 @@
     })
     .catch(() => {});
 
+  // Same for the hole artwork: decode once at startup, not at impact.
+  const holeWarm = new Image();
+  holeWarm.src = HOLE_URI;
+
   function playSound(slot, volume) {
     if (!sounds[slot]) return;
     const a = new Audio(sounds[slot]);
@@ -274,7 +280,13 @@
   // your shoulder" moment) and both its position and scale follow a 1/z
   // pinhole projection toward the post's center, re-read every frame so it
   // still lands if the feed scrolls mid-flight. Close = blurred, far = sharp.
-  function flyby(card, dur) {
+  // Builds the comet ahead of time, parked at its start position at full
+  // size but invisible -- so its big textures are already rasterized when
+  // the strike begins instead of causing a freeze in that frame.
+  // (No CSS blur anywhere here on purpose: blurring a screen-filling
+  // layer every frame is what used to cause visible freezes. The sprite's
+  // own soft glow plus sheer speed sell the motion instead.)
+  function makeComet(card) {
     const el = document.createElement("div");
     el.className = "lie-comet";
     el.innerHTML = '<div class="t"></div><div class="o"></div>';
@@ -285,22 +297,33 @@
       img.src = orbArt;
       o.appendChild(img);
     }
-    document.body.appendChild(el);
-    // Motion blur is set ONCE and removed mid-flight -- recomputing a blur
-    // every frame at screen-filling scale can stall weaker machines.
-    el.style.filter = "blur(2.5px)";
-    const trail = el.firstChild;
     const r0 = card.getBoundingClientRect();
     const side = r0.left + r0.width / 2 < innerWidth / 2 ? 1.25 : -0.25;
-    const sx = innerWidth * side;          // enter from the emptier side...
-    const sy = innerHeight * 1.3;          // ...and from below the viewer
+    el._sx = innerWidth * side;            // enter from the emptier side...
+    el._sy = innerHeight * 1.3;            // ...and from below the viewer
+    el._smax = (2.3 * Math.max(innerWidth, innerHeight)) / 120;
+    el.style.opacity = "0.01";
+    el.style.transform =
+      `translate(${el._sx}px,${el._sy}px) scale(${el._smax})`;
+    document.body.appendChild(el);
+    return el;
+  }
+
+  function flyby(card, dur, onImpact, prepped) {
+    const el = prepped || makeComet(card);
+    const trail = el.firstChild;
+    const sx = el._sx;
+    const sy = el._sy;
+    const smax = el._smax;
     const K = 9;                           // depth: z runs 1 -> 1+K
-    const smax = (2.3 * Math.max(innerWidth, innerHeight)) / 120;
     const zEnd = 1 / (1 + K);
     const t0 = performance.now();
     (function step(now) {
       const t = Math.min(1, (now - t0) / dur);
-      const u = Math.pow(t, 1.5);   // hold the close pass a beat, then whoosh
+      // The 1/z curve parks the orb at the post well before the flight
+      // time is up; compressing t so p reaches ~0.05 exactly at t=1 keeps
+      // it moving every single frame until the detonation.
+      const u = Math.pow(t * 0.755, 1.5);
       const r = card.getBoundingClientRect();
       const tx = r.left + r.width / 2;
       const ty = r.top + r.height / 2;
@@ -313,11 +336,13 @@
       el.style.transform =
         `translate(${x}px,${y}px) rotate(${a}rad) scale(${s})`;
       el.style.opacity = t < 0.04 ? t / 0.04 : 1;
-      if (p < 0.35 && el.style.filter) el.style.filter = "";  // far = sharp
       trail.style.opacity = 0.25 + 0.75 * p;     // long smear near, dot far
       if (t < 1) { requestAnimationFrame(step); return; }
+      // Impact happens THIS frame -- orb gone, explosion on, hole punched,
+      // pieces flying, all in one continuous motion. No timer gap.
       el.remove();
       detonate(tx, ty);
+      if (onImpact) onImpact();
     })(t0);
   }
 
@@ -410,7 +435,16 @@
     const h = card.offsetHeight;
     const wrap = document.createElement("div");
     wrap.className = "lie-burst";
-    wrap.style.visibility = "hidden";
+    // Invisible but PAINTED (unlike visibility:hidden): the browser
+    // rasterizes every piece ahead of time, so revealing them at impact
+    // costs one opacity flip instead of a dozen rasters in one frame.
+    // Position now, re-pin at impact in case the feed scrolled meanwhile.
+    wrap.style.opacity = "0.001";
+    const v0 = card.getBoundingClientRect();
+    wrap.style.left = v0.left + "px";
+    wrap.style.top = v0.top + "px";
+    wrap.style.width = v0.width + "px";
+    wrap.style.height = v0.height + "px";
     const src = card.cloneNode(true);
     src.querySelectorAll(
       ".lie-fx,.lie-hole,.lie-burst,.lie-shard,.lie-spark,video,iframe"
@@ -462,6 +496,7 @@
         w: (Math.random() < 0.5 ? -1 : 1) * (100 + Math.random() * 380),
       });
     };
+    const queue = [];
     for (let i = 0; i < N; i++) {
       const s0 = spokes[i];
       const s1 = spokes[i + 1];
@@ -469,17 +504,25 @@
       const rm = (s0.rIn + s1.rIn) / 2 * (0.85 + Math.random() * 0.6);
       const ro = (s0.rOut + s1.rOut) / 2 * (0.95 + Math.random() * 0.35);
       if (Math.random() < 0.75) {
-        piece(`polygon(${cx}% ${cy}%, ${pt(s0.a, s0.rIn)}, ` +
-          `${pt(am, rm)}, ${pt(s1.a, s1.rIn)})`, am, true);
-        piece(`polygon(${pt(s0.a, s0.rIn)}, ${pt(am, rm)}, ` +
+        queue.push([`polygon(${cx}% ${cy}%, ${pt(s0.a, s0.rIn)}, ` +
+          `${pt(am, rm)}, ${pt(s1.a, s1.rIn)})`, am, true]);
+        queue.push([`polygon(${pt(s0.a, s0.rIn)}, ${pt(am, rm)}, ` +
           `${pt(s1.a, s1.rIn)}, ${pt(s1.a, s1.rOut)}, ` +
-          `${pt(am, ro)}, ${pt(s0.a, s0.rOut)})`, am);
+          `${pt(am, ro)}, ${pt(s0.a, s0.rOut)})`, am, false]);
       } else {
-        piece(`polygon(${cx}% ${cy}%, ${pt(s0.a, s0.rOut)}, ` +
-          `${pt(am, ro)}, ${pt(s1.a, s1.rOut)})`, am);
+        queue.push([`polygon(${cx}% ${cy}%, ${pt(s0.a, s0.rOut)}, ` +
+          `${pt(am, ro)}, ${pt(s1.a, s1.rOut)})`, am, false]);
       }
     }
     document.body.appendChild(wrap);
+    // Cloning a card a dozen times in one go visibly stalls the conjure,
+    // so build ONE piece per frame -- the whole set is ready long before
+    // impact, and no single frame pays for more than one clone.
+    (function buildNext(i) {
+      if (i >= queue.length) return;
+      piece(queue[i][0], queue[i][1], queue[i][2]);
+      requestAnimationFrame(() => buildNext(i + 1));
+    })(0);
 
     return function ignite() {
       // Pin the (fixed-position) wreckage overlay exactly over the card
@@ -489,7 +532,7 @@
       wrap.style.top = view.top + "px";
       wrap.style.width = view.width + "px";
       wrap.style.height = view.height + "px";
-      wrap.style.visibility = "visible";
+      wrap.style.opacity = "1";
 
       const G = 2600;                 // px/s^2 -- gravity does the ending
       const deadline = performance.now() + 3200;
@@ -582,6 +625,7 @@
     conjure(holeAt);   // page-wide blue+red merging to purple, ends on impact
     let loom = null;
     let ignite = null;
+    let comet = null;
     setTimeout(() => {
       loom = document.createElement("div");
       loom.className = "lie-loom";
@@ -589,17 +633,19 @@
       document.body.appendChild(loom);
       ignite = shatter(card);   // build the pieces now, hidden, while the
                                 // screen is calm -- cheap crash frame later
+      comet = makeComet(card);  // and park the orb offscreen, pre-rendered
     }, loomAt);
     setTimeout(() => {
       if (loom) loom.remove();
-      flyby(card, holeAt - flyAt);
+      // The flight itself triggers the impact, so the explosion lands in
+      // the exact frame the orb arrives -- never a timer-gap freeze.
+      flyby(card, holeAt - flyAt, () => {
+        hole(card);
+        if (ignite) ignite();   // reveal the pieces and blow them apart
+        setTimeout(() => debris(card), 120);  // spawn off the impact frame
+      }, comet);
     }, flyAt);
     setTimeout(() => playSound("impact", 0.8), impactAt);
-    setTimeout(() => {
-      hole(card);
-      if (ignite) ignite();     // reveal the pieces and blow them apart
-      debris(card);
-    }, holeAt);
     setTimeout(() => { fx.remove(); firing = false; }, doneAt);
   }
 
