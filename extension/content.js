@@ -509,18 +509,28 @@
         `width:${w}px;height:${h}px;margin:0;pointer-events:none;`;
       p.appendChild(c);
       wrap.appendChild(p);
-      // Each chunk picks a fate: most take the blast impulse (hurled to
-      // a side or arcing up and over), but some shear clean off and drop
-      // straight down. Gravity finishes every one of them.
-      const speed = (slow ? 260 : 520) + Math.random() * (slow ? 380 : 780);
-      let vx = Math.cos(am) * speed + Math.random() * 160 - 80;
-      let vy = Math.sin(am) * speed - 180 - Math.random() * 420;
-      if (Math.random() < 0.3) {
-        vx *= 0.12;                     // straight down, barely drifting
-        vy = 80 + Math.random() * 160;
+      // Three clean fates, no diagonal arcs: a chunk either DROPS straight
+      // down under full gravity, or is blasted straight OUT to the left or
+      // right -- so fast that gravity barely bends it before it exits.
+      // Which side it takes comes from where it sits around the blast.
+      let vx;
+      let vy;
+      let g;
+      if (slow || Math.random() < 0.3) {           // straight down
+        vx = Math.random() * 80 - 40;
+        vy = 120 + Math.random() * 280;
+        g = 1;
+      } else if (Math.cos(am) < 0) {               // out to the left
+        vx = -(900 + Math.random() * 800);
+        vy = Math.random() * 120 - 60;
+        g = 0.22;
+      } else {                                     // out to the right
+        vx = 900 + Math.random() * 800;
+        vy = Math.random() * 120 - 60;
+        g = 0.22;
       }
       parts.push({
-        el: p, vx, vy,
+        el: p, vx, vy, g,
         w: (Math.random() < 0.5 ? -1 : 1) * (100 + Math.random() * 380),
       });
     };
@@ -577,7 +587,7 @@
         for (let i = 0; i < 96; i++) {          // up to ~3.2s of flight
           kf.push({ transform:
             `translate(${x}px,${y}px) rotate(${rot}deg)` });
-          vy += G * DT;
+          vy += G * q.g * DT;
           x += q.vx * DT;
           y += vy * DT;
           rot += q.w * DT;
