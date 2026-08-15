@@ -1,24 +1,18 @@
 # LinkedInDestroyer
 
-A Chrome extension that hollow-purples LinkedIn slop as you scroll. A trained
-classifier runs entirely inside the extension — no server, no API, nothing a
-post says ever leaves your machine. Slop gets the charge-up, the shot, and a
-hole blown straight through it; honest posts are never touched.
+A Chrome extension that hollow-purples LinkedIn slop as you scroll — no
+server, no API, nothing a post says ever leaves your machine. A condemned
+post gets the charge-up, the shot, and a hole blown straight through it.
 
-It scores each post on six axes. Two protect it, four condemn it:
+**What dies:** any post that mentions AI, A.I., YC, Y Combinator, Claude,
+GPT, OpenAI, Anthropic, LLM, agentic, Copilot, or Gemini (the kill list at
+the top of `content.js` — edit it to taste). Nothing else is ever touched.
 
-| axis | verdict | what it means |
-|---|---|---|
-| `milestone` | keep | a real achievement, shared because it happened |
-| `helpful_info` | keep | the reader learns something checkable |
-| `commercial_pitch` | nuke | the post is a funnel — courses, decks, "we're building an AI-native platform" |
-| `empty_content` | nuke | strip the confident tone and nothing remains |
-| `engagement_bait` | nuke | broetry and "Agree? 👇" comment farming |
-| `fabricated_story` | nuke | the janitor did not say that |
-
-The design principle: **someone being proud of their own life is not slop.**
-Thresholds are tuned so ~90% of what gets nuked is genuinely slop; the model
-errs toward letting slop through rather than eating a real milestone.
+**The model rides along as the record-keeper.** A trained classifier scores
+every post on six axes (`milestone`, `helpful_info`, `commercial_pitch`,
+`empty_content`, `engagement_bait`, `fabricated_story`) and stamps its
+opinion on each card as `data-lie-verdict` — but only the kill list
+destroys.
 
 ## Install the extension
 
