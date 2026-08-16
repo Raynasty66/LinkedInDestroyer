@@ -17,7 +17,7 @@ const POST_CARD_SELECTORS = [
 ];
 
 // Any post mentioning one of these is destroyed on sight.
-const KILL = [
+const KILL_WORDS = [
   { pattern: /\bA\.?I\.?\b/, label: "says AI" },
   { pattern: /y\s*combinator|\bYC\b/i, label: "Y Combinator" },
   { pattern: /claude/i, label: "Claude" },
@@ -31,7 +31,7 @@ const KILL = [
 ];
 
 // A post is keyed by its first 200 chars, stable across LinkedIn re-renders.
-const condemned = new Map(); // key -> the kill label
+const killList = new Map(); // post key -> which kill word it matched
 
 // Walks up from a post's text element to the whole post card around it.
 function cardOf(postText) {
@@ -61,12 +61,12 @@ function scan() {
     const card = cardOf(postText);
     if (!card) continue;
 
-    let label = condemned.get(key);
+    let label = killList.get(key);
     if (label === undefined) {
-      for (const rule of KILL) {
+      for (const rule of KILL_WORDS) {
         if (rule.pattern.test(text)) {
           label = rule.label;
-          condemned.set(key, label);
+          killList.set(key, label);
           break;
         }
       }
@@ -86,7 +86,7 @@ function tick() {
   }
   if (Effects.showing()) return;
   scan();
-  document.documentElement.dataset.eliminatedCount = String(condemned.size);
+  document.documentElement.dataset.eliminatedCount = String(killList.size);
 }
 
 // Effects is null in iframes; the scanner runs in the top page only.

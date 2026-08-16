@@ -6,7 +6,7 @@ post gets the charge-up, the shot, and a hole blown straight through it.
 
 **This version is kill-list only**: it destroys any post that mentions
 AI, A.I., YC, Y Combinator, Claude, GPT, OpenAI, Anthropic, LLM, agentic,
-Copilot, or Gemini (the `KILL` list in `extension/content.js` — edit
+Copilot, or Gemini (the `KILL_WORDS` list in `extension/content.js` — edit
 to taste). Plain regexes, no model. Each destroyed card carries the
 matched rule as a `data-eliminate-verdict` attribute.
 
