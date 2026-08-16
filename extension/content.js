@@ -46,28 +46,30 @@ function cardOf(postText) {
   return null; // could not tell which post this text belongs to
 }
 
-// Scan every post on screen and nuke any whose text hits the kill list.
+// Scan every post on screen and nuke any whose text hits a kill word.
 function scan() {
+  // Use the first selector that finds anything on this page.
   let postTexts = [];
   for (const selector of POST_TEXT_SELECTORS) {
     postTexts = [...document.querySelectorAll(selector)];
     if (postTexts.length) break;
   }
   for (const postText of postTexts) {
-    if (postText.closest(".lie-burst")) continue; // never re-judge wreckage
+    if (postText.closest(".lie-burst")) continue; // exploding debris copies a post's text, never judge it
     const text = (postText.innerText || "").trim();
-    if (!text) continue;
-    const key = text.slice(0, 200).toLowerCase();
+    if (!text) continue; // empty element, nothing to judge
+    const key = text.slice(0, 200).toLowerCase(); // fingerprint that survives LinkedIn rebuilding the HTML
     const card = cardOf(postText);
-    if (!card) continue;
+    if (!card) continue; // no card found, nothing safe to nuke
 
-    let label = killList.get(key);
+    let label = killList.get(key); // did an earlier scan already judge this post?
     if (label === undefined) {
+      // First sighting: test each kill word once, then cache the verdict.
       for (const rule of KILL_WORDS) {
         if (rule.pattern.test(text)) {
           label = rule.label;
           killList.set(key, label);
-          break;
+          break; // one match is enough
         }
       }
     }
