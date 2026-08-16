@@ -10,5 +10,5 @@
     "rootDir": "src",
     "outDir": "."
   },
-  "files": ["src/content.ts"]
+  "files": ["src/fx.ts", "src/content.ts"]
 }
