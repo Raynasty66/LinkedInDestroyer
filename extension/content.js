@@ -33,30 +33,32 @@ const KILL = [
 // A post is keyed by its first 200 chars, stable across LinkedIn re-renders.
 const condemned = new Map(); // key -> the kill label
 
-// Walks up from a text node to the post card that contains it.
-function cardOf(textNode) {
-  const listItem = textNode.closest("[role='listitem']");
-  if (listItem) return listItem;
+// Walks up from a post's text element to the whole post card around it.
+function cardOf(postText) {
+  // LinkedIn wraps each feed post in an element marked role="listitem".
+  const feedItem = postText.closest("[role='listitem']");
+  if (feedItem) return feedItem;
+  // Older markup: try each known card wrapper, newest first.
   for (const selector of POST_CARD_SELECTORS) {
-    const match = textNode.closest(selector);
-    if (match) return match;
+    const card = postText.closest(selector);
+    if (card) return card;
   }
-  return null;
+  return null; // could not tell which post this text belongs to
 }
 
 // Scan every post on screen and nuke any whose text hits the kill list.
 function scan() {
-  let textNodes = [];
+  let postTexts = [];
   for (const selector of POST_TEXT_SELECTORS) {
-    textNodes = [...document.querySelectorAll(selector)];
-    if (textNodes.length) break;
+    postTexts = [...document.querySelectorAll(selector)];
+    if (postTexts.length) break;
   }
-  for (const textNode of textNodes) {
-    if (textNode.closest(".lie-burst")) continue; // never re-judge wreckage
-    const text = (textNode.innerText || "").trim();
+  for (const postText of postTexts) {
+    if (postText.closest(".lie-burst")) continue; // never re-judge wreckage
+    const text = (postText.innerText || "").trim();
     if (!text) continue;
     const key = text.slice(0, 200).toLowerCase();
-    const card = cardOf(textNode);
+    const card = cardOf(postText);
     if (!card) continue;
 
     let label = condemned.get(key);
@@ -70,8 +72,8 @@ function scan() {
       }
     }
     if (label !== undefined) {
-      card.dataset.lieVerdict = label; // the reason, visible in DevTools
-      LieFX.nuke(card, key);
+      card.dataset.eliminateVerdict = label; // the reason, visible in DevTools
+      Effects.nuke(card, key);
     }
   }
 }
@@ -82,14 +84,14 @@ function tick() {
     clearInterval(timer); // the extension was reloaded out from under us
     return;
   }
-  if (LieFX.showing()) return;
+  if (Effects.showing()) return;
   scan();
-  document.documentElement.dataset.lieKilled = String(condemned.size);
+  document.documentElement.dataset.eliminatedCount = String(condemned.size);
 }
 
-// LieFX is null in iframes; the scanner runs in the top page only.
+// Effects is null in iframes; the scanner runs in the top page only.
 let timer = null;
-if (LieFX) {
+if (Effects) {
   timer = setInterval(tick, 1200);
   tick();
 }

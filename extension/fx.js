@@ -1,6 +1,6 @@
 // The show: everything visual for LinkedInDestroyer, from the first purple
 // wash to the hole left behind. Detection lives in content.js, which calls
-// LieFX.nuke(card, key) on a condemned post. Loaded before content.js.
+// Effects.nuke(card, key) on a condemned post. Loaded before content.js.
 //
 // THE BUTTER RULE, everywhere in this file: JavaScript never moves
 // anything frame by frame. Every motion is either a CSS animation or a
@@ -9,7 +9,7 @@
 // rate even when LinkedIn's main thread is completely stalled.
 
 
-var LieFX = (() => {
+var Effects = (() => {
   if (window.top !== window) return null; // main page only, not iframes
 
   // The hole artwork: a hand-drawn SVG (source: src/lie/fx.py) packed into
@@ -400,7 +400,7 @@ var LieFX = (() => {
     cleanCopy.querySelectorAll(
       ".lie-fx,.lie-hole,.lie-burst,.lie-shard,.lie-spark,video,iframe"
     ).forEach((element) => element.remove());
-    cleanCopy.removeAttribute("data-lie-verdict");
+    cleanCopy.removeAttribute("data-eliminate-verdict");
 
     // THE FRACTURE. 6-8 spokes fan out from a jittered impact point;
     // every vertex sits at its own random radius, and most sectors crack

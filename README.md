@@ -8,7 +8,7 @@ post gets the charge-up, the shot, and a hole blown straight through it.
 AI, A.I., YC, Y Combinator, Claude, GPT, OpenAI, Anthropic, LLM, agentic,
 Copilot, or Gemini (the `KILL` list in `extension/content.js` — edit
 to taste). Plain regexes, no model. Each destroyed card carries the
-matched rule as a `data-lie-verdict` attribute.
+matched rule as a `data-eliminate-verdict` attribute.
 
 The trained-classifier variant — a MiniLM + logistic-heads model that
 scores every post on six slop axes and destroys on its own verdicts —
