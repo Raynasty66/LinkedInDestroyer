@@ -643,12 +643,9 @@
     });
   }
 
-  // ------------------------------------------------------------------
-  // DECIDING WHAT DIES.
-  // ------------------------------------------------------------------
+  // ------------------------------------------------- deciding what dies
 
-  // THE KILL LIST is the entire judgment: any post mentioning one of
-  // these is destroyed on sight. Add or remove lines to taste.
+  // Any post mentioning one of these is destroyed on sight.
   const KILL: Array<{ pattern: RegExp; label: string }> = [
     { pattern: /\bA\.?I\.?\b/, label: "says AI" },
     { pattern: /y\s*combinator|\bYC\b/i, label: "Y Combinator" },
@@ -662,12 +659,10 @@
     { pattern: /gemini/i, label: "Gemini" },
   ];
 
-  // A post is identified by its first 200 characters (its "key"). LinkedIn
-  // constantly destroys and re-creates card elements as you scroll; the
-  // key is how the same post keeps one verdict and one show forever.
+  // A post is keyed by its first 200 chars, stable across LinkedIn re-renders.
   const condemned = new Map<string, string>();  // key -> the kill label
-  const animated = new Set<string>();  // keys that already had their show
-  let firing = false;   // one spectacle at a time; the next doomed post waits
+  const animated = new Set<string>();           // keys that already had their show
+  let firing = false;                           // one spectacle at a time
 
   // Walks up from a text node to the post card that contains it.
   const cardOf = (textNode: HTMLElement): HTMLElement | null => {
@@ -746,11 +741,9 @@
     setTimeout(() => { dimLayer.remove(); firing = false; }, doneAt);
   }
 
-  // ------------------------------------------------------------------
-  // THE SCANNER. scan() walks every post currently in the page, checks
-  // each one against the kill list, and nukes what matches. tick() runs
-  // it every 1.2 seconds.
-  // ------------------------------------------------------------------
+  // ------------------------------------------------------------ scanner
+
+  // Scan every post on screen and nuke any whose text hits the kill list.
   function scan(): void {
     let textNodes: HTMLElement[] = [];
     for (const selector of POST_TEXT_SELECTORS) {
@@ -758,11 +751,9 @@
       if (textNodes.length) break;
     }
     for (const textNode of textNodes) {
-      // The shatter pieces are clones of real posts -- never mistake
-      // flying wreckage for a post and nuke it again.
-      if (textNode.closest(".lie-burst")) continue;
+      if (textNode.closest(".lie-burst")) continue; // never re-judge wreckage
       const text = (textNode.innerText || "").trim();
-      if (text.length < 40) continue;   // too short to judge
+      if (text.length < 40) continue; // too short to judge
       const key = text.slice(0, 200).toLowerCase();
       const card = cardOf(textNode);
       if (!card) continue;
@@ -778,23 +769,18 @@
         }
       }
       if (label !== undefined) {
-        // Stamp the reason on the card, visible in DevTools.
-        card.dataset.lieVerdict = label;
+        card.dataset.lieVerdict = label; // the reason, visible in DevTools
         nuke(card, key);
       }
     }
   }
 
+  // Re-scan every 1.2 seconds, standing down while a show is playing.
   function tick(): void {
-    // After the extension is reloaded, open tabs still run the OLD copy
-    // of this script with no extension behind it. Notice, and stop.
     if (!chrome.runtime || !chrome.runtime.id) {
-      clearInterval(timer);
+      clearInterval(timer); // the extension was reloaded out from under us
       return;
     }
-    // Hands off while a show is playing: scanning reads layout across the
-    // whole feed, and that main-thread work is exactly what causes
-    // stutter. The feed can wait four seconds.
     if (firing) return;
     scan();
     document.documentElement.dataset.lieKilled = String(condemned.size);
