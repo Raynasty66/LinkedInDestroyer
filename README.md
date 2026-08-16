@@ -6,7 +6,7 @@ post gets the charge-up, the shot, and a hole blown straight through it.
 
 **This version is kill-list only**: it destroys any post that mentions
 AI, A.I., YC, Y Combinator, Claude, GPT, OpenAI, Anthropic, LLM, agentic,
-Copilot, or Gemini (the `KILL` list in `extension/src/content.ts` — edit
+Copilot, or Gemini (the `KILL` list in `extension/content.js` — edit
 to taste). Plain regexes, no model. Each destroyed card carries the
 matched rule as a `data-lie-verdict` attribute.
 
@@ -21,9 +21,9 @@ is preserved on the **`model-scoring`** branch.
 3. Browse LinkedIn. A kill-word post is blown apart the moment it scrolls
    into view.
 
-`extension/` is fully self-contained: the feed scanner, kill list, and
-full effect all live in `content.js` (compiled from `src/content.ts`
-via `npm run build`). The whole sequence — the page-wide blue/red conjuring, the
+`extension/` is fully self-contained, plain hand-written JavaScript with
+no build step: the kill list and feed scanner live in `content.js`, the
+full effect in `fx.js`. The whole sequence — the page-wide blue/red conjuring, the
 orb flying past your shoulder into the post, the hole — is CSS and a small
 rAF loop; no video footage. Optional `hollow-sound.mp3` / `hollow-impact.mp3`
 in `extension/` add the conjuring and blast audio (silent if absent).
