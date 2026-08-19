@@ -28,6 +28,40 @@ orb flying past your shoulder into the post, the hole — is CSS and a small
 rAF loop; no video footage. Optional `hollow-sound.mp3` / `hollow-impact.mp3`
 in `extension/` add the conjuring and blast audio (silent if absent).
 
+## The demo video
+
+`demo/scene.html` lays the whole thing out as stickers on crumpled paper.
+Everything on it is a real image: the cards are screenshots of an actual
+LinkedIn feed with the parody posts on it, and the orb is the extension's
+own `hollow-orb.png`. The scanner finds a post that says AI, charges, and
+throws — the post is flung off the sheet, not holed.
+
+```bash
+uv run playwright install chromium   # once
+uv run python demo/record.py         # -> demo/assets/demo.mp4
+```
+
+Needs, all in `demo/assets/` and none of them in the repo:
+`narration.m4a` (the voice track), `paper.png` (the background),
+`gojo.png` (the icon — falls back to `extension/icon128.png`, which is only
+128px and goes soft blown up), `sfx/` (a swish per slide, a pop per kill
+word), and `posts/` — the feed screenshots plus a `manifest.json` saying
+where the condemned post and each "AI" sit, both measured in the page
+rather than eyeballed off the picture.
+
+It is rendered, not screen-recorded. Playwright's recorder tops out at
+25fps, and resampling that to 30 invents five frames a second by
+repetition — an uneven cadence that reads as judder on long even slides.
+So the scene hands over its clock instead: `?render=1` parks every
+animation, `seekTo(ms)` puts the page at an exact moment, and `record.py`
+steps one frame at a time, photographs each, and pipes them to ffmpeg at a
+true 60fps. Nothing is dropped, repeated or jittered.
+
+Because the clock is driven rather than measured, every sound cue is a
+fixed number — the scene publishes them in `window.sceneCues` and the
+narration, the extension's own sounds and a swish per slide hang off
+those. `--headed` shows the browser while it renders.
+
 ## Rebuild the model (five commands)
 
 The training pipeline below feeds the extension on the `model-scoring`

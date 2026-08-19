@@ -5,6 +5,14 @@ models/*
 # to CSS orbs without it. `git add -f demo/assets/*.mp4` to ship it anyway.
 demo/assets/*.mp4
 demo/assets/*.webm
+demo/assets/*.m4a
+demo/assets/*.ass
+demo/assets/*.js
+demo/assets/*.png
+demo/assets/*.log
+demo/assets/posts/
+demo/assets/sfx/
+demo/assets/raw/
 extension/*.mp4
 extension/*.webm
 extension/*.mp3
@@ -20,3 +28,8 @@ OVERNIGHT.md
 
 node_modules/
 package-lock.json
+
+# Packaged extension builds and Windows shortcuts.
+dist/
+*.zip
+*.lnk

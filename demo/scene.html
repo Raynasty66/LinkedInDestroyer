@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LinkedInDestroyer demo scene</title>
+<link rel="stylesheet" href="scene.css">
+</head>
+<body>
+
+<div class="blackout" id="blackout"></div>
+
+<!-- Stickers on crumpled paper. Every picture is real: the feed is a screenshot of an
+     actual LinkedIn feed, and the icon and the orb are the extension's own art. -->
+<div class="paper" id="paper">
+ <div class="world" id="world">
+  <div class="desk" id="desk">
+    <div class="sticker feed" id="feedAfter"><img src="assets/posts/feed_without.png" alt=""></div>
+    <div class="sticker feed" id="feedBefore"><img src="assets/posts/feed_with.png" alt=""></div>
+    <div class="sticker target" id="target"><img src="assets/posts/post_ai.png" alt=""></div>
+    <!-- Drop a better Gojo in at assets/gojo.png and it is used automatically; the
+         extension's own icon is only 128px and goes soft blown up this far. -->
+    <div class="sticker chip" id="chip">
+      <img src="assets/gojo.png" alt=""
+           onerror="this.onerror=null;this.src='../extension/icon128.png'">
+    </div>
+  </div>
+
+  <img class="orb" id="orb" src="../extension/hollow-orb.png" alt="">
+  <div class="flash" id="flash"></div>
+ </div>
+</div>
+
+<script src="scene.js"></script>
+</body>
+</html>
