@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "LinkedInDestroyer",
   "version": "0.5.0",
-  "description": "Hollow-purples LinkedIn posts that mention AI, YC, and friends as you scroll. Plain regexes, fully local; nothing leaves your machine.",
+  "description": "Hollow-purples LinkedIn posts that mention AI, YC, and friends as you scroll.",
   "icons": { "16": "icon16.png", "48": "icon48.png", "128": "icon128.png" },
   "content_scripts": [
     {
