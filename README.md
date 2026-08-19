@@ -1,32 +1,45 @@
 # LinkedInDestroyer
 
-A Chrome extension that hollow-purples LinkedIn slop as you scroll — no
-server, no API, nothing a post says ever leaves your machine. A condemned
-post gets the charge-up, the shot, and a hole blown straight through it.
+A Chrome extension that blows a hole through LinkedIn posts that mention AI —
+no server, no API, nothing a post says ever leaves your machine. A condemned
+post gets the charge-up, the shot, and a hole straight through it.
 
-**This version is kill-list only**: it destroys any post that mentions
-AI, A.I., YC, Y Combinator, Claude, GPT, OpenAI, Anthropic, LLM, agentic,
-Copilot, or Gemini (the `KILL_WORDS` list in `extension/content.js` — edit
-to taste). Plain regexes, no model. Each destroyed card carries the
-matched rule as a `data-eliminate-verdict` attribute.
+## What dies
 
-The trained-classifier variant — a MiniLM + logistic-heads model that
-scores every post on six slop axes and destroys on its own verdicts —
-is preserved on the **`model-scoring`** branch.
+Any post whose text matches one of `AI`, `A.I.`, `YC`, `Y Combinator`, `Claude`,
+`GPT`, `OpenAI`, `Anthropic`, `LLM`, `agentic`, `Copilot`, or `Gemini` — the
+`KILL_WORDS` list at the top of `extension/content.js`. Edit it to taste; each
+entry is a regex and the label that goes with it.
 
-## Install the extension
+Every destroyed card keeps the rule that condemned it as a
+`data-eliminate-verdict` attribute, so DevTools always tells you why a post died.
+
+## Install
 
 1. Open `chrome://extensions`, enable **Developer mode** (top right).
 2. **Load unpacked** → pick the `extension/` folder.
 3. Browse LinkedIn. A kill-word post is blown apart the moment it scrolls
    into view.
 
-`extension/` is fully self-contained, plain hand-written JavaScript with
-no build step: the kill list and feed scanner live in `content.js`, the
-full effect in `fx.js`. The whole sequence — the page-wide blue/red conjuring, the
-orb flying past your shoulder into the post, the hole — is CSS and a small
-rAF loop; no video footage. Optional `hollow-sound.mp3` / `hollow-impact.mp3`
-in `extension/` add the conjuring and blast audio (silent if absent).
+## How it works
+
+`extension/` is fully self-contained, plain hand-written JavaScript with no
+build step and no declared permissions beyond running on `linkedin.com`.
+
+- `content.js` — the scanner. Every 1.2s it reads the visible post text,
+  tests it against `KILL_WORDS`, and calls `Effects.nuke()` on a match. Posts
+  are keyed by their first 200 characters so a verdict survives LinkedIn
+  rebuilding the HTML underneath it.
+- `fx.js` — the show. The page-wide blue/red conjuring, the orb flying past
+  your shoulder into the post, the detonation, the hole. All CSS animations
+  and precomputed keyframes handed to `element.animate()`, so the whole
+  sequence plays on the compositor thread and stays smooth even when
+  LinkedIn's main thread is stalled.
+
+Optional `hollow-orb.png`, `hollow-sound.mp3`, and `hollow-impact.mp3` in
+`extension/` upgrade the orb art and add the conjuring and blast audio. All
+three are absent from the repo; without them the effect falls back to a
+CSS-gradient orb and plays silent.
 
 ## The demo video
 
@@ -61,29 +74,3 @@ Because the clock is driven rather than measured, every sound cue is a
 fixed number — the scene publishes them in `window.sceneCues` and the
 narration, the extension's own sounds and a swish per slide hang off
 those. `--headed` shows the browser while it renders.
-
-## Rebuild the model (five commands)
-
-The training pipeline below feeds the extension on the `model-scoring`
-branch (`lie export` writes into its `extension/model/`); this branch's
-extension does not use it.
-
-Requires Python 3.10+ and [uv](https://docs.astral.sh/uv/getting-started/installation/).
-Each step is one file in `src/lie/`:
-
-```bash
-uv sync
-uv run lie feed --target 300   # collect.py  — scroll your own feed (sign in once)
-uv run lie label               # label.py    — one-time Claude labeling (needs API key)
-uv run lie train               # train.py    — fit + tune thresholds -> models/slop.joblib
-uv run lie export              # export.py   — ONNX + vocab + head -> extension/model/
-uv run lie score "some post"   # predict.py  — sanity-check from the terminal
-```
-
-Supporting files: `schema.py` (the six labels and their rubrics — everything
-imports from it), `corpus.py` (text cleanup + structural features),
-`features.py` (embedding + feature matrix), `fx.py` (the hole SVG).
-
-Collected posts and your browser session stay in `data/`, which is gitignored
-and never ships.
-
